@@ -5,9 +5,8 @@ Porta **AMD FSR 4.1.2** in RedM al posto dell'FSR 2 del gioco e aggiunge una **f
 > ## ⚠️ Leggi prima di installare
 >
 > - **È un progetto sperimentale.** Lo usi a tuo rischio, senza alcuna garanzia.
-> - **La frame generation può ancora far crashare il gioco e riavviare il driver video.** È successo due volte, entrambe con le statistiche di AMD Adrenalin accese. La causa non è confermata. Salva i lavori aperti prima di giocare.
+> - **La frame generation può ancora far crashare il gioco e riavviare il driver video.** È successo due volte, entrambe con le statistiche di AMD Adrenalin accese o riva tuner RTSS
 > - **Non usarlo in Red Dead Online.** Modifica una DLL del gioco: togli tutto prima di entrarci, altrimenti rischi il ban.
-> - **Sui server RedM chiedi prima** agli amministratori se è permesso.
 > - Installazione e rimozione sono **manuali**: fai sempre la copia della DLL originale (passo 2).
 > - Progetto amatoriale, **non affiliato** ad AMD, Rockstar Games, Take-Two o Cfx.re. I marchi sono dei rispettivi proprietari.
 
