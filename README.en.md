@@ -1,0 +1,161 @@
+# FSR 4 + Frame Generation for RedM
+
+🇮🇹 [Versione italiana](README.md)
+
+Brings **AMD FSR 4.1.2** to RedM in place of the game's FSR 2, and adds **frame generation** (AMD FSR 3.1.6) that works in borderless windowed mode.
+
+> ## ⚠️ Read before installing
+>
+> - **This is an experimental project.** Use it at your own risk, with no warranty of any kind.
+> - **Do not use it in Red Dead Online.** It replaces a game DLL: remove everything before you go online there, or you risk a ban.
+> - Installing and removing are **manual**: always keep a copy of the original DLL (step 2).
+> - Hobby project, **not affiliated** with AMD, Rockstar Games, Take-Two or Cfx.re. Trademarks belong to their respective owners.
+
+## Requirements
+
+- RedM, with Red Dead Redemption 2 for PC
+- **Windows 11** (frame generation does not work on Windows 10) and the game set to **DirectX 12**
+- Game in **borderless windowed** mode
+- AMD Radeon card with up-to-date drivers
+
+Tested **only** on this setup: RX 7800 XT, Ryzen 7 5800X, Windows 11, 2560×1440 at 185 Hz, RedM build 1491. Other cards, other resolutions and HDR have not been tested.
+
+## Installation
+
+Close RedM and RDR2 before you start.
+
+### 1. Download the files
+
+**From this repo:** download the ZIP from the [latest release](https://github.com/FenixsGame/FSR4-FRAMEGEN-REDM/releases) and extract it. You need the `da-copiare` folder ("to copy" in Italian).
+
+**From AMD's official repo** (FidelityFX SDK v2.4.0), these two DLLs. They are not included here:
+
+- [amd_fidelityfx_upscaler_dx12.dll](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/v2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll) (58 MB, FSR 4)
+- [amd_fidelityfx_framegeneration_dx12.dll](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/raw/v2.4.0/Kits/FidelityFX/signedbin/amd_fidelityfx_framegeneration_dx12.dll) (30 MB, frame generation)
+
+### 2. Keep the original DLL
+
+Open the **Red Dead Redemption 2** folder, the one with `RDR2.exe`. This is not the RedM folder.
+
+Find `ffx_fsr2_api_x64.dll` and **rename** it to:
+
+```
+ffx_fsr2_api_x64_orig.dll
+```
+
+The name must be exactly this one: our DLL uses the original.
+
+> If `ffx_fsr2_api_x64_orig.dll` is already there, the mod is already installed: **do not rename anything** and go to step 3.
+
+### 3. Copy the files
+
+1. Copy the **contents** of `da-copiare` into the Red Dead Redemption 2 folder. If you are updating the mod, confirm the replacement.
+2. Put the two AMD DLLs inside `fsr4_bridge`.
+
+It should end up like this:
+
+```
+Red Dead Redemption 2\
+├─ RDR2.exe
+├─ ffx_fsr2_api_x64.dll          ← ours
+├─ ffx_fsr2_api_x64_orig.dll     ← the original, renamed
+└─ fsr4_bridge\
+   ├─ amd_fidelityfx_upscaler_dx12.dll
+   ├─ amd_fidelityfx_framegeneration_dx12.dll
+   └─ frame_gen.ini
+```
+
+**Only want FSR 4, without frame generation?** Delete `frame_gen.ini`.
+
+**Coming from the first version?** Also delete the old `frame_gen.txt`, which is no longer used.
+
+### 4. Set up the game
+
+1. Turn off the **AMD Adrenalin metrics/overlay**: it has not been tested with this version yet and could crash the game. RivaTuner (RTSS) can stay open.
+2. Start RedM.
+3. In the graphics settings choose DirectX 12, borderless windowed and **FSR 2** enabled. The game will still call it FSR 2, but FSR 4 is doing the work.
+
+## In game
+
+| Key | What it does |
+|---|---|
+| **F10** | Turns frame generation on or off |
+
+While frame generation is on, a **white counter** is shown in the top left corner, for example `85 → 167`: 85 real frames from the game, 167 shown on screen. It starts by itself about a second after you enter the game world.
+
+### Settings
+
+Open `fsr4_bridge\frame_gen.ini` with Notepad. Changes apply the next time you start the game.
+
+| Entry | Values |
+|---|---|
+| `tasto` (key) | Key that turns it on and off: `F1` to `F24` |
+| `contatore` (counter) | `1` = FPS counter, `0` = just a small green square |
+
+### How to check that FSR 4 is working
+
+Press `Win + R`, paste `%TEMP%\fsr2_bridge.log` and open the file. You should find:
+
+```
+using FSR 4.1.2
+```
+
+With frame generation you will also find `FG ready` and `FG start`.
+
+## Known issues
+
+- While frame generation is on, **the RivaTuner (RTSS) counter is not visible**: it stays underneath our images. Use the mod's own counter.
+- **Halos or slight flicker** around the character, the crosshair and the HUD, mostly when turning the camera quickly.
+- Frame generation costs about 2 ms of GPU time per frame on an RX 7800 XT.
+
+| Problem | What to do |
+|---|---|
+| The log does not say `using FSR 4.1.2` | Check the file names, and that FSR 2 and DirectX 12 are enabled in game |
+| The counter is missing | Check `frame_gen.ini`, borderless windowed mode and Windows 11, then press F10 |
+| The game does not start or crashes | Remove the mod as explained below |
+
+When reporting a problem, attach `%TEMP%\fsr2_bridge.log` **before starting the game again**, and mention your graphics card, driver version and any active overlays.
+
+## Removal
+
+With the game closed, in the Red Dead Redemption 2 folder:
+
+1. Delete `ffx_fsr2_api_x64.dll`.
+2. Rename `ffx_fsr2_api_x64_orig.dll` to `ffx_fsr2_api_x64.dll`.
+3. Delete the `fsr4_bridge` folder.
+
+If you lost the original, use the file verification in Steam, Epic or the Rockstar Launcher.
+
+## How it works
+
+1. The game loads `ffx_fsr2_api_x64.dll` believing it is FSR 2.
+2. Our DLL translates the calls and hands them to FSR 4. If FSR 4 is not available, it uses the original FSR 2.
+3. For frame generation it copies every finished frame, computes one in between with AMD's library, and shows them in a layer above the game window, through the Windows 11 presentation API.
+4. The HUD is recognised by how it moves: if the camera turns and a pixel stays still, it is interface. Those pixels are taken from the real frame, so text does not wobble.
+
+### Building it yourself
+
+You need [Zig](https://ziglang.org/download/) (tested with 0.17.1) and an `sh` shell, for example Git Bash:
+
+```sh
+ZIG=/path/to/zig.exe sh src/build.sh
+```
+
+The result is `src/build/ffx_fsr2_api_x64.dll`.
+
+| File in `src` | Contents |
+|---|---|
+| `shim.c` | The FSR 2 functions the game expects |
+| `bridge.cpp` | Translation from FSR 2 to FSR 4 |
+| `present.cpp` | Hook on frame presentation |
+| `fg.cpp` | Frame generation and HUD protection |
+| `*test*` | Test programs |
+| `sdk/` | AMD FidelityFX SDK headers, MIT licence included in each file |
+
+## Licence
+
+Our code and our DLL are under the [MIT licence](LICENSE). The files in `src/sdk` belong to AMD, with their MIT licence included in each file.
+
+## Credits
+
+FSR 4, FSR 3 and the FidelityFX SDK are made by [AMD](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK). The two AMD DLLs must be downloaded from their repo and are covered by [their licence](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/docs/license.md).
