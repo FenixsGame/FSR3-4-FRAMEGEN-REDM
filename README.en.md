@@ -1,4 +1,4 @@
-# FSR 4 + Frame Generation for RedM
+# FSR 3/4 + Frame Generation for RedM
 
 🇮🇹 [Versione italiana](README.md)
 
@@ -26,7 +26,7 @@ Close RedM and RDR2 before you start.
 
 ### 1. Download the files
 
-**From this repo:** download the ZIP from the [latest release](https://github.com/FenixsGame/FSR4-FRAMEGEN-REDM/releases) and extract it. You need the `da-copiare` folder ("to copy" in Italian).
+**From this repo:** download the ZIP from the [latest release](https://github.com/FenixsGame/FSR3-4-FRAMEGEN-REDM/releases) and extract it. You need the `da-copiare` folder ("to copy" in Italian).
 
 **From AMD's official repo** (FidelityFX SDK v2.4.0), these two DLLs. They are not included here:
 
