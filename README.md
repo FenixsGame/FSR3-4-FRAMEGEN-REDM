@@ -23,7 +23,7 @@ Provato in RedM su queste configurazioni:
 | Scheda video | Processore | FSR | Frame generation |
 |---|---|---|---|
 | Radeon RX 7800 XT | Ryzen 7 5800X | 4.1.2 | sì |
-| Radeon 760M (integrata) | Ryzen 5 8600G | 3 | sì |
+| Radeon 760M (integrata) | Ryzen 5 8600G | 3.1.6 | sì |
 
 La prima è a 2560×1440 e 185 Hz, con Windows 11 e RedM build 1491. La seconda è stata segnalata da un utente. Altre schede e l'HDR non sono stati provati.
 
@@ -118,7 +118,7 @@ Per tornare a FSR 4, lancia questo comando e riavvia di nuovo il PC:
 reg delete HKCU\Environment /v FSR2_BRIDGE_VERSION /f
 ```
 
-FSR 3 è stato usato in RedM su una Radeon 760M integrata, con la frame generation attiva.
+FSR 3.1.6 è stato usato in RedM su una Radeon 760M integrata, con la frame generation attiva.
 
 ### Come controllare che FSR 4 funzioni
 
