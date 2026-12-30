@@ -142,7 +142,32 @@ With frame generation you will also find `FG ready` and `FG start`.
 | The counter is missing | Check `frame_gen.ini`, borderless windowed mode and Windows 11, then press F10 |
 | The game does not start or crashes | Remove the mod as explained below |
 
-When reporting a problem, attach `%TEMP%\fsr2_bridge.log` **before starting the game again**, and mention your graphics card, driver version and any active overlays.
+## Reporting a problem
+
+There are two ways:
+
+- **GitHub:** open a [new issue](https://github.com/FenixsGame/FSR3-4-FRAMEGEN-REDM/issues/new)
+- **Discord:** open a ticket on [our server](https://discord.com/invite/ZXUBy2snJE)
+
+**Collect the files before starting the game again.**
+
+### What to upload
+
+1. **The mod's log, always:** press `Win + R`, paste `%TEMP%` and take the file `fsr2_bridge.log`.
+2. **If the game crashed:** the latest `CitizenFX_log_...` file from the `RedM.app\logs` folder. It is usually in `%LOCALAPPDATA%\RedM\RedM.app\logs`.
+3. **If the problem is in the image:** a screenshot or a short video.
+
+### What to write
+
+- Graphics card, driver version and processor
+- Windows version
+- Screen resolution and refresh rate
+- Mod version and FSR in use (4.1.2 or 3.1.6)
+- Frame generation on or off
+- Programs with an overlay that were open: RivaTuner, AMD metrics, Discord, Steam or others
+- What you were doing when it happened, and whether it happens again
+
+> GitHub is **public**. The RedM log may contain personal data, such as names and server addresses: if you would rather not show them, use a Discord ticket.
 
 ## Removal
 
