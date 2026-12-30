@@ -25,7 +25,7 @@ Provato in RedM su queste configurazioni:
 | Radeon RX 7800 XT | Ryzen 7 5800X | 4.1.2 | sì |
 | Radeon 760M (integrata) | Ryzen 5 8600G | 3.1.6 | sì |
 
-La prima è a 2560×1440 e 185 Hz, con Windows 11 e RedM build 1491. La seconda è stata segnalata da un utente. Altre schede e l'HDR non sono stati provati.
+La prima è a 2560×1440 e 185 Hz, con Windows 11 e RedM build 1491. La seconda è stata segnalata da un utente, che è passato da circa 60-65 a 90-100 FPS con FSR 3.1.6 e frame generation. Altre schede e l'HDR non sono stati provati.
 
 ## Installazione
 
