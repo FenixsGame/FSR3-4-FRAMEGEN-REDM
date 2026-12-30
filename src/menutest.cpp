@@ -48,10 +48,11 @@ int main(int argc, char **argv) {
     if (argc > 4) return fail; // only a picture
     memset(raw, 0, sizeof raw); memset(msgs, 0, sizeof msgs);
     tap(VK_RIGHT); CHECK(!on && !cfg.fg); key(VK_LEFT, false); pump(60); key(VK_LEFT, false); pump(60); key(VK_LEFT, true); pump(60); CHECK(on && cfg.fg); // auto-repeat counts once
+    tap(VK_DOWN); tap(VK_RIGHT); CHECK(cfg.limit == 1); CHECK(displayHz >= 50); shot(argv[3]);
     tap(VK_DOWN); tap(VK_RIGHT); CHECK(cfg.counter == COUNTER_OFF);
     tap(VK_DOWN); tap(VK_LEFT); CHECK(cfg.corner == 3);
     tap(VK_DOWN); tap(VK_RIGHT); CHECK(cfg.sharp == 0); tap(VK_RIGHT); tap(VK_RIGHT); CHECK(cfg.sharp == 20); tap(VK_LEFT); CHECK(cfg.sharp == 10);
-    tap(VK_DOWN); tap(VK_RETURN); CHECK(cfg.fsr == 3); tap(VK_DOWN); int was = cfg.lang; tap(VK_RIGHT); CHECK(cfg.lang != was && cfg.lang); tap(VK_LEFT); shot(argv[3]); tap(VK_DOWN); tap(VK_UP); tap('W');
+    tap(VK_DOWN); tap(VK_RETURN); CHECK(cfg.fsr == 3); tap(VK_DOWN); int was = cfg.lang; tap(VK_RIGHT); CHECK(cfg.lang != was && cfg.lang); tap(VK_LEFT); tap(VK_DOWN); tap(VK_UP); tap('W');
     for (int k : {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN}) { CHECK(raw[k] == 0); CHECK(msgs[k] == 0); }
     CHECK(raw['W'] == 1); // the game still plays
     key(VK_ESCAPE, false); pump(100); key(VK_ESCAPE, false); pump(60); key(VK_ESCAPE, true); pump(60); CHECK(!visible()); CHECK(raw[VK_ESCAPE] == 0); CHECK(msgs[VK_ESCAPE] == 0); /* held a while */ tap(VK_DOWN); CHECK(raw[VK_DOWN] == 1);

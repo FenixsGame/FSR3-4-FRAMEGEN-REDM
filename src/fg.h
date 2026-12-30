@@ -10,5 +10,6 @@ void fg_context(const Fsr2CreateDesc *d);
 void fg_prepare(const Fsr2DispatchDesc *d);
 void fg_executed(void);
 bool fg_owns(ID3D12CommandQueue *q); // DXGI runs hidden work on our queue too
+void fg_limit(IDXGISwapChain *sc); // after Present
 void fg_present(IDXGISwapChain *sc, ID3D12CommandQueue *q, int upscaled);
 }

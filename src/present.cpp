@@ -122,11 +122,15 @@ static void observe(IDXGISwapChain *sc, UINT sync, UINT flags, const char *how) 
 
 static HRESULT STDMETHODCALLTYPE on_present(IDXGISwapChain *sc, UINT sync, UINT flags) {
     observe(sc, sync, flags, "Present");
-    return present_(sc, sync, flags);
+    HRESULT hr = present_(sc, sync, flags);
+    if (!(flags & DXGI_PRESENT_TEST)) fg_limit(sc);
+    return hr;
 }
 static HRESULT STDMETHODCALLTYPE on_present1(IDXGISwapChain1 *sc, UINT sync, UINT flags, const DXGI_PRESENT_PARAMETERS *p) {
     observe(sc, sync, flags, "Present1");
-    return present1_(sc, sync, flags, p);
+    HRESULT hr = present1_(sc, sync, flags, p);
+    if (!(flags & DXGI_PRESENT_TEST)) fg_limit(sc);
+    return hr;
 }
 
 static bool swap_slot(void **slot, void *fn) {

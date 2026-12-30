@@ -7,7 +7,8 @@
 #include "bridge.h"
 #include "menu.h"
 
-volatile Settings cfg = {1, COUNTER_FPS, 0, -1, 0, 0};
+volatile Settings cfg = {1, COUNTER_FPS, 0, -1, 0, 0, 0};
+volatile int displayHz;
 char fsrVersion[32] = "?";
 static wchar_t file[MAX_PATH]; // the game folder is read-only for the game: choices go to %LOCALAPPDATA%
 static int key = VK_INSERT;
@@ -17,9 +18,9 @@ static int row;
 static volatile bool open_;
 static bool it;
 
-enum { FG, COUNTER, CORNER, SHARP, FSR, LANG, ROWS };
-static const wchar_t *const NAME[2][ROWS] = {{L"Frame generation", L"FPS counter", L"Counter position", L"Sharpness", L"FSR version", L"Language"},
-                                             {L"Frame generation", L"Contatore FPS", L"Posizione contatore", L"Nitidezza", L"Versione FSR", L"Lingua"}};
+enum { FG, LIMIT, COUNTER, CORNER, SHARP, FSR, LANG, ROWS };
+static const wchar_t *const NAME[2][ROWS] = {{L"Frame generation", L"FPS limit", L"FPS counter", L"Counter position", L"Sharpness", L"FSR version", L"Language"},
+                                             {L"Frame generation", L"Limite FPS", L"Contatore FPS", L"Posizione contatore", L"Nitidezza", L"Versione FSR", L"Lingua"}};
 
 int menu_key(const wchar_t *s) {
     int f = (s[0] | 32) == 'f' ? _wtoi(s + 1) : 0;
@@ -56,6 +57,7 @@ void menu_load(const wchar_t *dir) {
     cfg.corner = read(L"posizione", 0, 3, cfg.corner);
     cfg.sharp = read(L"nitidezza", 0, 100, -1);
     cfg.fsr = read(L"fsr", 3, 4, 0);
+    cfg.limit = read(L"limite", 0, 1, 0);
     cfg.lang = read(L"lingua", 1, 2, 0);
     bridge_log("menu: fg %d counter %d corner %d sharpness %d fsr %d\n", cfg.fg, cfg.counter, cfg.corner, cfg.sharp, cfg.fsr);
 }
@@ -79,7 +81,8 @@ static void change(int dir) {
     else if (row == SHARP) {
         int v = cfg.sharp < 0 ? (dir > 0 ? 0 : -1) : cfg.sharp + dir * 10; // "game" sits below 0%
         save(L"nitidezza", cfg.sharp = v > 100 ? 100 : v < 0 ? -1 : v);
-    } else if (row == LANG) {
+    } else if (row == LIMIT) save(L"limite", cfg.limit = !cfg.limit);
+    else if (row == LANG) {
         it = !it;
         save(L"lingua", cfg.lang = it ? 1 : 2);
     } else save(L"fsr", cfg.fsr = (cfg.fsr ? cfg.fsr : in_use()) == 4 ? 3 : 4);
@@ -94,6 +97,7 @@ static void value(int r, wchar_t *t) { // up to 40 characters
     else if (r == COUNTER) wcscpy(t, COUNTER_[it][cfg.counter]);
     else if (r == CORNER) wcscpy(t, CORNER_[it][cfg.corner]);
     else if (r == SHARP) { if (cfg.sharp < 0) wcscpy(t, it ? L"Del gioco" : L"Game's own"); else wsprintfW(t, L"%d%%", cfg.sharp); }
+    else if (r == LIMIT) { if (cfg.limit) wsprintfW(t, L"%s (%d Hz)", it ? L"Monitor" : L"Display", displayHz); else wcscpy(t, it ? L"Spento" : L"Off"); }
     else if (r == LANG) wcscpy(t, it ? L"IT" : L"EN");
     else {
         int v = cfg.fsr ? cfg.fsr : in_use();
@@ -270,6 +274,15 @@ static void paint(HWND game) {
     DeleteDC(dc);
 }
 
+static void find_hz(HWND game) {
+    MONITORINFOEXW m = {};
+    m.cbSize = sizeof m;
+    DEVMODEW d = {};
+    d.dmSize = sizeof d;
+    if (GetMonitorInfoW(MonitorFromWindow(game, MONITOR_DEFAULTTONEAREST), &m) && EnumDisplaySettingsW(m.szDevice, ENUM_CURRENT_SETTINGS, &d))
+        displayHz = d.dmDisplayFrequency > 1 ? d.dmDisplayFrequency : 0; // 0 and 1 mean "the default one"
+}
+
 static bool menu_uses(UINT v) { return v == VK_UP || v == VK_DOWN || v == VK_LEFT || v == VK_RIGHT || v == VK_RETURN || v == VK_ESCAPE; }
 
 // Runs in the game's threads as they fetch messages. A low-level keyboard hook is not enough:
@@ -342,11 +355,12 @@ static LRESULT CALLBACK on_message(HWND h, UINT m, WPARAM w, LPARAM l) {
     static const int KEYS[] = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_ESCAPE};
     static int since[6]; // ticks each key has been down
     static bool was;
-    static int tick;
+    static int tick, look;
     if (m != WM_TIMER) return DefWindowProcW(h, m, w, l);
     HWND game = GetForegroundWindow();
     bool front = ours(game), down = front && (GetAsyncKeyState(key) & 0x8000), toggle = down && !was, opened = open_, any = false;
     was = down;
+    if (front && look++ % 128 == 0) find_hz(game); // the game may change display or mode
     for (int i = 0; (open_ || hook[0]) && i < 6; i++) {
         bool d = GetAsyncKeyState(KEYS[i]) & 0x8000;
         bool released = !d && since[i];

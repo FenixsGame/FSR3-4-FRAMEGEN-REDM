@@ -257,6 +257,7 @@ int main(int argc, char **argv) {
         if (getenv("FGPT_LOAD")) extraCopies = [&] { barrier(l, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE); for (int k = atoi(getenv("FGPT_LOAD")); k--;) l->CopyResource(heavy, out); barrier(l, out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); };
         if (getenv("FGPT_LOAD")) { // saturated GPU, like the real game
             double lm = getenv("FGPT_MS") ? atof(getenv("FGPT_MS")) : 1; play(300, lm, true); inPresent = maxPresent = 0; size_t f0 = times.size(); double t0 = now(); play(500, lm, true); double per = (now() - t0) / 500; long n = times.size() - f0;
+            if (n < 2) { printf("busy GPU: game %.2f ms | shown %ld | errors %d\n", per, n, bad); destroy(ctx.data()); return bad; } // generation is off
             std::vector<double> d; double m = 0, sq = 0; for (long k = 1; k < n; k++) d.push_back(times[f0 + k] - times[f0 + k - 1]); for (double x : d) m += x / d.size(); for (double x : d) sq += (x - m) * (x - m) / d.size(); std::sort(d.begin(), d.end());
             printf("busy GPU: game %.2f ms | shown %ld | interval avg %.2f sd %.2f, 1%% %.2f 5%% %.2f 95%% %.2f 99%% %.2f | game Present %.2f max %.1f | errors %d removed 0x%lx\n", per, n, m, sqrt(sq), d[d.size() / 100], d[d.size() / 20], d[d.size() * 95 / 100], d[d.size() * 99 / 100], inPresent / 500, maxPresent, bad, (long)dev->GetDeviceRemovedReason());
             destroy(ctx.data()); return bad;

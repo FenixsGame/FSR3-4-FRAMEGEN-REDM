@@ -100,11 +100,14 @@ Le frecce scelgono e cambiano le voci, **Esc** chiude. Mentre il menu è aperto,
 | Voce | Valori |
 |---|---|
 | Frame generation | Accesa o spenta |
+| Limite FPS | Spento, oppure Monitor: il gioco non produce più fotogrammi di quanti lo schermo può mostrarne |
 | Contatore FPS | Acceso, spento o solo un punto verde |
 | Posizione contatore | I quattro angoli dello schermo |
 | Nitidezza | Quella del gioco, oppure da 0 a 100%. Valori alti rovinano l'immagine: parti dal 20-30% |
 | Versione FSR | FSR 4 o FSR 3, dal prossimo avvio del gioco |
 | Lingua | IT o EN |
+
+**Limite FPS:** segue da solo gli Hz dello schermo. Con la frame generation accesa ferma il gioco a circa metà (92 FPS reali su 185 Hz), ma non sotto i 60. Se lo usi, spegni la VSync e gli altri limiti di FPS nel gioco, in RivaTuner e in Adrenalin.
 
 Le scelte restano salvate in `%LOCALAPPDATA%\FSR3-4-FRAMEGEN-REDM\menu.ini`. Cancella quel file per tornare ai valori iniziali.
 

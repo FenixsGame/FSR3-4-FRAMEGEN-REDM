@@ -192,6 +192,7 @@ static double lastPresent, ema;
 static int keyCode = VK_F10, debugKey;             // frame_gen.ini
 static volatile LONG want = -1;                    // on or off, asked by the menu
 static double gpuMs;
+static IDXGISwapChain *gameChain;                  // the one the upscaler draws for, identity only
 static int fpsReal, fpsShown;                      // show thread only
 static int streak;
 struct Stats { long real, gen, dropped, overlap, late, skipped; double gpu; long gpuN; };
@@ -246,13 +247,13 @@ static bool finished(UINT64 value) { // waits until our queue has done this much
     return false;
 }
 
-static void sleep_until(double t) {
+static void sleep_until(double t, HANDLE timer) {
     double left = t - now_ms();
     if (left <= 0) return;
-    if (left > 1.2 && S.timer) {
+    if (left > 1.2 && timer) {
         LARGE_INTEGER due;
         due.QuadPart = -(LONGLONG)((left - 0.7) * 10000);
-        if (SetWaitableTimer(S.timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(S.timer, 100);
+        if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer, 100);
     }
     while (now_ms() < t) YieldProcessor();
 }
@@ -390,11 +391,11 @@ static DWORD WINAPI show_thread(void *) {
         InterlockedExchange(&s.busy, 2);
         if (ok && gen >= 0) {
             double t = lastReal + iv * 0.45, cap = ready + iv * 0.5;
-            sleep_until(t < cap ? t : cap);
+            sleep_until(t < cap ? t : cap, S.timer);
             ok = flip(gen);
             double at = now_ms();
             shown += ok;
-            if (ok && !behind()) sleep_until(at + iv * 0.5);
+            if (ok && !behind()) sleep_until(at + iv * 0.5, S.timer);
         }
         if (ok) ok = flip(real);
         lastReal = now_ms();
@@ -852,9 +853,26 @@ extern "C" FgStatus fg_status(void) { // for the menu, any thread
 }
 extern "C" void fg_set(bool yes) { InterlockedExchange(&want, yes); }
 
+// Holds the game back when it makes more frames than the display can show. After Present, so that the wait comes
+// before the game reads the mouse for its next frame, not between that and the screen as VSync would.
+extern "C" void fg_limit(IDXGISwapChain *sc) {
+    static HANDLE timer = CreateWaitableTimerExW(nullptr, nullptr, 2 /* high resolution */, TIMER_ALL_ACCESS);
+    static double due;
+    const int hz = displayHz;
+    if (!loaded || !cfg.limit || !hz || sc != gameChain) { due = 0; return; }
+    // Half the display's rate when each frame becomes two, but a slow display must not make the game feel slow.
+    double fps = active ? hz / 2.0 : hz, now = now_ms();
+    if (fps < 60 && hz >= 60) fps = 60;
+    double period = 1000 / (fps * 0.995); // just below: above it images pile up
+    due += period;
+    if (due < now || due > now + period) due = now; // late: a slow frame is not made up for
+    else sleep_until(due, timer);
+}
+
 // Called on every game Present, before the original. q: the queue that ran the upscaler, null if unknown.
 extern "C" void fg_present(IDXGISwapChain *sc, ID3D12CommandQueue *q, int upscaled) {
     if (!loaded) return;
+    if (upscaled) gameChain = sc;
     double t = now_ms(), dt = t - lastPresent;
     lastPresent = t;
     if (dt < 100) ema += (dt - ema) * 0.05;

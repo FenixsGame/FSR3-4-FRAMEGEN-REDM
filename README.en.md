@@ -100,11 +100,14 @@ The arrow keys select and change entries, **Esc** closes. While the menu is open
 | Entry | Values |
 |---|---|
 | Frame generation | On or off |
+| FPS limit | Off, or Display: the game makes no more frames than your screen can show |
 | FPS counter | On, off, or just a green dot |
 | Counter position | The four corners of the screen |
 | Sharpness | The game's own, or 0 to 100%. High values damage the image: start from 20-30% |
 | FSR version | FSR 4 or FSR 3, from the next time you start the game |
 | Language | IT or EN |
+
+**FPS limit:** it follows your screen's refresh rate by itself. With frame generation on, it holds the game at about half of it (92 real FPS at 185 Hz), but never below 60. If you use it, turn off VSync and any other FPS limit in the game, RivaTuner and Adrenalin.
 
 Your choices are saved in `%LOCALAPPDATA%\FSR3-4-FRAMEGEN-REDM\menu.ini`. Delete that file to go back to the defaults.
 
