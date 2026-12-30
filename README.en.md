@@ -18,7 +18,14 @@ Brings **AMD FSR 4.1.2** to RedM in place of the game's FSR 2, and adds **frame 
 - Game in **borderless windowed** mode
 - AMD Radeon card with up-to-date drivers
 
-Tested **only** on this setup: RX 7800 XT, Ryzen 7 5800X, Windows 11, 2560×1440 at 185 Hz, RedM build 1491. Other cards, other resolutions and HDR have not been tested.
+Tested in RedM on these setups:
+
+| Graphics card | Processor | FSR | Frame generation |
+|---|---|---|---|
+| Radeon RX 7800 XT | Ryzen 7 5800X | 4.1.2 | yes |
+| Radeon 760M (integrated) | Ryzen 5 8600G | 3 | yes |
+
+The first one runs at 2560×1440 and 185 Hz, with Windows 11 and RedM build 1491. The second one was reported by a user. Other cards and HDR have not been tested.
 
 ## Installation
 
@@ -111,7 +118,7 @@ To go back to FSR 4, run this command and restart the PC again:
 reg delete HKCU\Environment /v FSR2_BRIDGE_VERSION /f
 ```
 
-FSR 3 has only been tried in a test program, not in RedM yet.
+FSR 3 has been used in RedM on an integrated Radeon 760M, with frame generation on.
 
 ### How to check that FSR 4 is working
 
