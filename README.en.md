@@ -33,7 +33,7 @@ Close RedM and RDR2 before you start.
 
 ### 1. Download the files
 
-**From this repo:** download the ZIP from the [latest release](https://github.com/FenixsGame/FSR3-4-FRAMEGEN-REDM/releases) and extract it. You need the `da-copiare` folder ("to copy" in Italian).
+**From this repo:** download the ZIP from the [latest release](https://github.com/FenixsGame/FSR3-4-FRAMEGEN-REDM/releases) and extract it. You need the `copy-to-game` folder.
 
 **From AMD's official repo** (FidelityFX SDK v2.4.0), these two DLLs. They are not included here:
 
@@ -56,7 +56,7 @@ The name must be exactly this one: our DLL uses the original.
 
 ### 3. Copy the files
 
-1. Copy the **contents** of `da-copiare` into the Red Dead Redemption 2 folder. If you are updating the mod, confirm the replacement.
+1. Copy the **contents** of `copy-to-game` into the Red Dead Redemption 2 folder. If you are updating the mod, confirm the replacement.
 2. Put the two AMD DLLs inside `fsr4_bridge`.
 
 It should end up like this:
