@@ -8,6 +8,7 @@
 #include "bridge.h"
 #include "fsr22.h"
 #include "fg.h"
+#include "menu.h"
 
 static const uint64_t MAGIC[2] = {0x3452534647445242ull, 0x9e3779b97f4a7c15ull};
 
@@ -60,9 +61,11 @@ extern "C" int bridge_create(void *ctx, const void *desc, const wchar_t *dir) {
     const Fsr2CreateDesc *d = (const Fsr2CreateDesc *)desc;
     if (!ctx || !d || !d->device || !is_dx12(d) || !load(dir)) return 0;
 
+    menu_load(dir);
     ffxOverrideVersion ver = {};
     char want[32] = "";
-    GetEnvironmentVariableA("FSR2_BRIDGE_VERSION", want, sizeof want); // e.g. 3.1.6, for comparisons
+    GetEnvironmentVariableA("FSR2_BRIDGE_VERSION", want, sizeof want); // e.g. 3.1.6
+    if (cfg.fsr) strcpy(want, cfg.fsr == 3 ? "3.1.6" : ""); // the menu wins; empty: AMD's default, FSR 4 where it runs
     if (want[0]) {
         uint64_t ids[16], n = 16;
         const char *names[16];
@@ -99,7 +102,8 @@ extern "C" int bridge_create(void *ctx, const void *desc, const wchar_t *dir) {
     ffxQueryGetProviderVersion pv = {};
     pv.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
     query_(&ffx, &pv.header);
-    bridge_log("using FSR %s\n", pv.versionName ? pv.versionName : "?");
+    lstrcpynA(fsrVersion, pv.versionName ? pv.versionName : "?", sizeof fsrVersion);
+    bridge_log("using FSR %s\n", fsrVersion);
     Ctx *s = (Ctx *)ctx;
     memset(s, 0, sizeof *s);
     memcpy(s->magic, MAGIC, sizeof MAGIC);
@@ -137,6 +141,7 @@ extern "C" int bridge_dispatch(void *ctx, const void *desc, int *result) {
     u.upscaleSize = {c->display.w, c->display.h};
     u.enableSharpening = d->sharpen;
     u.sharpness = d->sharpness;
+    if (int s = cfg.sharp; s >= 0) { u.enableSharpening = s > 0; u.sharpness = s / 100.0f; }
     u.frameTimeDelta = d->frameTimeMs;
     u.preExposure = d->preExposure;
     u.reset = d->reset;

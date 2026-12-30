@@ -15,6 +15,7 @@
 #include "bridge.h"
 #include "fsr22.h"
 #include "fg.h"
+#include "menu.h"
 #include "presentation.h"
 
 static const int SLOTS = 4, HOLD = 60, BUFFERS = 5;          // HOLD: frames with (or without) the upscaler before switching
@@ -188,7 +189,9 @@ static volatile LONG recorded, executed; // id of the last prepare recorded / su
 static LONG lastShown = -1, nextId;
 static bool active, on = true, tint, keyWas, tintWas, resetNext;
 static double lastPresent, ema;
-static int keyCode = VK_F10, counter = 1, debugKey; // frame_gen.ini
+static int keyCode = VK_F10, debugKey;             // frame_gen.ini
+static volatile LONG want = -1;                    // on or off, asked by the menu
+static double gpuMs;
 static int fpsReal, fpsShown;                      // show thread only
 static int streak;
 struct Stats { long real, gen, dropped, overlap, late, skipped; double gpu; long gpuN; };
@@ -254,38 +257,33 @@ static void sleep_until(double t) {
     while (now_ms() < t) YieldProcessor();
 }
 
-// "85 -> 170": real and shown frames per second, kept as horizontal runs of pixels to clear.
-static D3D12_RECT ink[1500], shade[1500]; // show thread only
-static int inkN;
+// "85 -> 170": real and shown frames per second, kept as horizontal runs of pixels to clear. A clear cannot blend,
+// so the text has a thin black outline and its soft edges fade into that.
+static const int INKS = 5, RUNS = 1500; // black, then four strengths
+static D3D12_RECT ink[INKS][RUNS];      // show thread only
+static int inkN[INKS];
 static void write_counter() {
-    const int H = S.display.h / 48 < 16 ? 16 : S.display.h / 48, W = H * 8;
-    wchar_t text[24];
-    int n = wsprintfW(text, L"%d \x2192 %d", fpsReal, fpsShown);
+    const int H = S.display.h / 48 < 16 ? 16 : S.display.h / 48, W = H * 8, corner = cfg.corner;
     BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB}};
     UINT32 *px = nullptr;
-    HDC dc = CreateCompatibleDC(nullptr);
-    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, nullptr, 0);
-    HFONT font = CreateFontW(-H * 3 / 4, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, NONANTIALIASED_QUALITY, 0, L"Segoe UI");
-    inkN = 0;
-    if (dc && px && font) {
-        HGDIOBJ oldB = SelectObject(dc, bmp), oldF = SelectObject(dc, font);
-        SetTextColor(dc, 0xffffff);
-        SetBkMode(dc, TRANSPARENT);
-        TextOutW(dc, 0, 0, text, n);
-        GdiFlush();
-        for (int y = 0; y < H; y++)
-            for (int x = 0, a; x < W && inkN < 1500; x++) {
-                if (!(px[y * W + x] & 0xffffff)) continue;
-                for (a = x; x < W && (px[y * W + x] & 0xffffff);) x++;
-                ink[inkN] = {12 + a, 8 + y, 12 + x, 9 + y};
-                shade[inkN++] = {13 + a, 9 + y, 13 + x, 10 + y}; // keeps white readable on snow and sky
-            }
-        SelectObject(dc, oldB);
-        SelectObject(dc, oldF);
-    }
-    if (font) DeleteObject(font);
-    if (bmp) DeleteObject(bmp);
-    if (dc) DeleteDC(dc);
+    HBITMAP bmp = CreateDIBSection(nullptr, &bi, DIB_RGB_COLORS, (void **)&px, nullptr, 0);
+    memset(inkN, 0, sizeof inkN);
+    if (!px) return;
+    int wide = counter_image(px, W, H, H * 23 / 30.f, fpsReal, fpsShown);
+    const int X = corner & 1 ? S.display.w - wide - 10 : 10, Y = corner & 2 ? S.display.h - H - 8 : 8;
+    auto level = [&](int x, int y) { return x < 0 || y < 0 || x >= W || y >= H ? 0 : (int)((px[y * W + x] & 255) + 32) / 64; };
+    auto kind = [&](int x, int y) { // -1: the game shows through
+        int v = level(x, y);
+        for (int k = 0; !v && k < 9; k++) if (level(x + k % 3 - 1, y + k / 3 - 1) > 1) return 0;
+        return v ? v : -1;
+    };
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W;) {
+            int k = kind(x, y), a = x;
+            while (++x < W && kind(x, y) == k) {}
+            if (k >= 0 && inkN[k] < RUNS) ink[k][inkN[k]++] = {X + a, Y + y, X + x, Y + y + 1};
+        }
+    DeleteObject(bmp);
 }
 
 // Copies an image into a free buffer of the layer. -1: none is free, -2: error.
@@ -311,12 +309,14 @@ static int stage(ID3D12Resource *tex) {
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = S.rtvs->GetCPUDescriptorHandleForHeapStart();
     rtv.ptr += i * S.dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     const float green[4] = {0, 1, 0, 1};
-    D3D12_RECT square = {8, 8, 18, 18}; // tells the player that frame generation is on
-    const float white[4] = {1, 1, 1, 1}, black[4] = {0, 0, 0, 1};
-    if (counter && inkN) {
-        l->ClearRenderTargetView(rtv, black, inkN, shade);
-        l->ClearRenderTargetView(rtv, white, inkN, ink);
-    } else if (!counter) l->ClearRenderTargetView(rtv, green, 1, &square);
+    const int mode = cfg.counter, corner = cfg.corner, sx = corner & 1 ? S.display.w - 18 : 8, sy = corner & 2 ? S.display.h - 18 : 8;
+    D3D12_RECT square = {sx, sy, sx + 10, sy + 10}; // tells the player that frame generation is on
+    if (mode == COUNTER_FPS) {
+        for (int k = 0; k < INKS; k++) {
+            const float f = k / (255.f * (INKS - 1)), col[4] = {(COUNTER_COLOUR >> 16) * f, (COUNTER_COLOUR >> 8 & 255) * f, (COUNTER_COLOUR & 255) * f, 1};
+            if (inkN[k]) l->ClearRenderTargetView(rtv, col, inkN[k], ink[k]);
+        }
+    } else if (mode == COUNTER_SQUARE) l->ClearRenderTargetView(rtv, green, 1, &square);
     barrier(l, to, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
     mark(l, B_SHOWN, (UINT)S.showValue + 1);
     if (FAILED(l->Close())) return -2;
@@ -353,7 +353,7 @@ static DWORD WINAPI show_thread(void *) {
         if (visible) { S.visual->SetContent(nullptr); S.dcomp->Commit(); }
         visible = false;
         lastReady = since = 0;
-        inkN = 0;
+        memset(inkN, 0, sizeof inkN);
     };
     while (!S.quit) {
         // A game that stops presenting (loading, pause) must not leave an old frame on top.
@@ -405,7 +405,7 @@ static DWORD WINAPI show_thread(void *) {
             fpsShown = (int)(shown * 1000 / (lastReal - since) + 0.5);
             since = lastReal;
             reals = shown = 0;
-            if (counter) write_counter();
+            if (cfg.counter == COUNTER_FPS) write_counter();
         }
         if (!ok) { InterlockedExchange(&S.failed, 1); hide(); }
         else if (!visible) { visible = SUCCEEDED(S.visual->SetContent(S.content)) && SUCCEEDED(S.dcomp->Commit()); }
@@ -677,12 +677,12 @@ extern "C" bool fg_load(const wchar_t *dir, FgExecute execute) {
     wcscat(p, L"fsr4_bridge\\frame_gen.ini");
     wchar_t k[16];
     GetPrivateProfileStringW(L"frame_gen", L"tasto", L"F10", k, 16, p);
-    int f = (k[0] == 'F' || k[0] == 'f') ? _wtoi(k + 1) : 0;
-    if (f >= 1 && f <= 24) keyCode = VK_F1 + f - 1;
+    if (int v = menu_key(k)) keyCode = v;
     else bridge_log("frame_gen.ini: key \"%ls\" not valid, using F10\n", k);
-    counter = GetPrivateProfileIntW(L"frame_gen", L"contatore", 1, p) != 0;
     debugKey = GetPrivateProfileIntW(L"frame_gen", L"prova_hud", 0, p) != 0;
-    bridge_log("frame_gen.ini: key F%d, counter %d\n", keyCode - VK_F1 + 1, counter);
+    bridge_log("frame_gen.ini: key 0x%x\n", keyCode);
+    on = cfg.fg;
+    menu_start();
     return loaded = create_ && destroy_ && configure_ && dispatch_;
 }
 
@@ -761,7 +761,9 @@ static bool generate(IDXGISwapChain *sc, ID3D12CommandQueue *q, LONG id) {
         UINT64 *t, freq = 0;
         D3D12_RANGE rg = {(SIZE_T)i * 16, (SIZE_T)i * 16 + 16}, none = {};
         if (SUCCEEDED(q->GetTimestampFrequency(&freq)) && SUCCEEDED(S.timeBuf->Map(0, &rg, (void **)&t))) {
-            st.gpu += (t[i * 2 + 1] - t[i * 2]) * 1000.0 / freq;
+            double ms = (t[i * 2 + 1] - t[i * 2]) * 1000.0 / freq;
+            st.gpu += ms;
+            gpuMs += (ms - gpuMs) * 0.05;
             st.gpuN++;
             S.timeBuf->Unmap(0, &none);
         }
@@ -843,6 +845,13 @@ static bool generate(IDXGISwapChain *sc, ID3D12CommandQueue *q, LONG id) {
     return true;
 }
 
+extern "C" FgStatus fg_status(void) { // for the menu, any thread
+    LONG w = want;
+    bool gen = active && fpsShown;
+    return {w >= 0 ? w != 0 : on, S.broken || !loaded, gen ? fpsReal : ema > 0 ? (int)(1000 / ema + 0.5) : 0, gen ? fpsShown : 0, gpuMs};
+}
+extern "C" void fg_set(bool yes) { InterlockedExchange(&want, yes); }
+
 // Called on every game Present, before the original. q: the queue that ran the upscaler, null if unknown.
 extern "C" void fg_present(IDXGISwapChain *sc, ID3D12CommandQueue *q, int upscaled) {
     if (!loaded) return;
@@ -864,7 +873,8 @@ extern "C" void fg_present(IDXGISwapChain *sc, ID3D12CommandQueue *q, int upscal
     }
     if (S.ready) {
         bool key = (GetAsyncKeyState(keyCode) & 0x8000) && GetForegroundWindow() == S.hwnd;
-        bool pressed = key && !keyWas;
+        LONG w = InterlockedExchange(&want, -1);
+        bool pressed = (key && !keyWas) || (w >= 0 && w != on);
         if (pressed) { on = !on; bridge_log("FG key: %s\n", on ? "on" : "off"); }
         keyWas = key;
         bool look = debugKey && (GetAsyncKeyState(VK_F11) & 0x8000) && GetForegroundWindow() == S.hwnd; // paints what is taken for interface

@@ -82,8 +82,8 @@ static double psnr(const uint8_t *a, UINT pitch, const Img &b, int region, UINT 
 static double now() { LARGE_INTEGER t, f; QueryPerformanceCounter(&t); QueryPerformanceFrequency(&f); return t.QuadPart * 1000.0 / f.QuadPart; }
 
 // F10 and the focused window, faked by patching the bridge's imports: no real key is sent to the desktop.
-static bool f10, f11; static HWND win; static int patched;
-static SHORT WINAPI fakeKey(int k) { return (k == VK_F10 && f10) || (k == VK_F11 && f11) ? (SHORT)0x8000 : 0; }
+static bool f10, f11, ins; static HWND win; static int patched;
+static SHORT WINAPI fakeKey(int k) { return (k == VK_F10 && f10) || (k == VK_F11 && f11) || (k == VK_INSERT && ins) ? (SHORT)0x8000 : 0; }
 static HWND WINAPI fakeFocus() { return win; }
 static void patchImports(HMODULE m) {
     char *b = (char *)m; auto nt = (IMAGE_NT_HEADERS *)(b + ((IMAGE_DOS_HEADER *)b)->e_lfanew);
@@ -246,12 +246,13 @@ int main(int argc, char **argv) {
         extraCopies = [&] { barrier(l, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE); for (int k = rand() % 60; k--;) l->CopyResource(heavy, out); barrier(l, out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); };
         size_t n0 = times.size();
         while (now() < end) {
-            f10 = true; keys++; play(1 + rand() % 3, 6 + rand() % 12, true); f10 = false; play(1 + rand() % (rand() % 3 ? 12 : 200), 6 + rand() % 12, true);
+            if (getenv("FGPT_MENU")) ins = rand() % 2; f10 = true; keys++; play(1 + rand() % 3, 6 + rand() % 12, true); f10 = false; play(1 + rand() % (rand() % 3 ? 12 : 200), 6 + rand() % 12, true);
             if (HRESULT rr = dev->GetDeviceRemovedReason()) { printf("FAIL device removed 0x%lx after %.1f s, %d keys\n", (long)rr, (now() - t0) / 1000, keys); return 1; }
         }
         idle(); int de = destroy(ctx.data()); printf("stress: %d keys, %zu shown, errors %d destroy %d\n", keys, times.size() - n0, bad, de); return bad || de;
     }
     if (argc > 4) { // speed: how much game time the layer costs
+        ins = getenv("FGPT_MENU"); // the menu stays open
         ID3D12Resource *heavy = tex(DXGI_FORMAT_R16G16B16A16_FLOAT, DW, DH, false, DST); // about as busy as the real game
         if (getenv("FGPT_LOAD")) extraCopies = [&] { barrier(l, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE); for (int k = atoi(getenv("FGPT_LOAD")); k--;) l->CopyResource(heavy, out); barrier(l, out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); };
         if (getenv("FGPT_LOAD")) { // saturated GPU, like the real game

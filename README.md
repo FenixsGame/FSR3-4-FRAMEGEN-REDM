@@ -72,7 +72,7 @@ Red Dead Redemption 2\
    └─ frame_gen.ini
 ```
 
-**Vuoi solo FSR 4, senza frame generation?** Cancella `frame_gen.ini`.
+**Vuoi solo FSR 4, senza frame generation?** Cancella `frame_gen.ini`. In questo caso non c'è nemmeno il menu.
 
 **Avevi la prima versione?** Cancella anche il vecchio `frame_gen.txt`, che non serve più.
 
@@ -86,37 +86,40 @@ Red Dead Redemption 2\
 
 | Tasto | Cosa fa |
 |---|---|
-| **F10** | Accende o spegne la frame generation |
+| **Ins** | Apre o chiude il menu |
+| **F10** | Accende o spegne la frame generation, solo per la partita in corso |
 
-Con la frame generation attiva vedi un **contatore bianco** in alto a sinistra, per esempio `85 → 167`: 85 fotogrammi reali del gioco, 167 mostrati sullo schermo. Parte da sola circa un secondo dopo essere entrati in partita.
+La frame generation parte da sola circa un secondo dopo essere entrati in partita. In alto a sinistra vedi un **contatore**, per esempio `85 → 167`: 85 fotogrammi reali del gioco, 167 mostrati sullo schermo.
 
-### Impostazioni
+### Menu
+
+![Menu della mod](docs/menu.png)
+
+Le frecce scelgono e cambiano le voci, **Esc** chiude. Mentre il menu è aperto, frecce, Invio ed Esc non arrivano al gioco.
+
+| Voce | Valori |
+|---|---|
+| Frame generation | Accesa o spenta |
+| Contatore FPS | Acceso, spento o solo un punto verde |
+| Posizione contatore | I quattro angoli dello schermo |
+| Nitidezza | Quella del gioco, oppure da 0 a 100%. Valori alti rovinano l'immagine: parti dal 20-30% |
+| Versione FSR | FSR 4 o FSR 3, dal prossimo avvio del gioco |
+| Lingua | IT o EN |
+
+Le scelte restano salvate in `%LOCALAPPDATA%\FSR3-4-FRAMEGEN-REDM\menu.ini`. Cancella quel file per tornare ai valori iniziali.
+
+### Cambiare i tasti
 
 Apri `fsr4_bridge\frame_gen.ini` con il Blocco note. Le modifiche valgono dal prossimo avvio del gioco.
 
 | Voce | Valori |
 |---|---|
-| `tasto` | Tasto che accende e spegne: da `F1` a `F24` |
-| `contatore` | `1` = contatore FPS, `0` = solo un quadratino verde |
+| `menu` | Tasto che apre il menu: `INS`, `HOME`, `END` o da `F1` a `F24` |
+| `tasto` | Tasto che accende e spegne la frame generation: come sopra |
 
 ### Usare FSR 3 al posto di FSR 4
 
-Non serve cambiare file: la DLL AMD contiene anche **FSR 3.1.6**. È più leggero, ma l'immagine è un po' meno pulita. La frame generation funziona allo stesso modo.
-
-1. Chiudi il gioco, apri PowerShell e lancia:
-
-```powershell
-setx FSR2_BRIDGE_VERSION 3.1.6
-```
-
-2. Riavvia il PC.
-3. Nel log (vedi sotto) deve comparire `using FSR 3.1.6`.
-
-Per tornare a FSR 4, lancia questo comando e riavvia di nuovo il PC:
-
-```powershell
-reg delete HKCU\Environment /v FSR2_BRIDGE_VERSION /f
-```
+Apri il menu, scegli **FSR 3** e riavvia il gioco. Non serve cambiare file: la DLL AMD contiene anche **FSR 3.1.6**. È più leggero, ma l'immagine è un po' meno pulita. La frame generation funziona allo stesso modo.
 
 FSR 3.1.6 è stato usato in RedM su una Radeon 760M integrata, con la frame generation attiva.
 
@@ -132,6 +135,7 @@ Con la frame generation trovi anche `FG ready` e `FG start`.
 
 ## Problemi noti
 
+- Il menu non risponde al mouse.
 - Con la frame generation accesa **il contatore di RivaTuner (RTSS) non si vede**: resta sotto le nostre immagini. Usa quello della mod.
 - **Aloni o piccoli flicker** attorno al personaggio, al mirino e all'HUD, soprattutto muovendo in fretta la visuale.
 - La frame generation costa circa 2 ms di GPU per fotogramma sulla RX 7800 XT.
@@ -139,7 +143,8 @@ Con la frame generation trovi anche `FG ready` e `FG start`.
 | Problema | Cosa fare |
 |---|---|
 | Nel log non c'è `using FSR 4.1.2` | Controlla i nomi dei file e che in gioco siano attivi FSR 2 e DirectX 12 |
-| Manca il contatore | Controlla `frame_gen.ini`, la finestra senza bordi e Windows 11, poi premi F10 |
+| Il menu non si apre | Controlla che `frame_gen.ini` esista e che il server non usi già il tasto Ins |
+| Manca il contatore | Controlla che sia acceso nel menu, poi `frame_gen.ini`, la finestra senza bordi e Windows 11. Infine premi F10 |
 | Il gioco non parte o crasha | Rimuovi la mod come spiegato sotto |
 
 ## Segnalare un problema
@@ -176,6 +181,7 @@ A gioco chiuso, nella cartella di Red Dead Redemption 2:
 1. Cancella `ffx_fsr2_api_x64.dll`.
 2. Rinomina `ffx_fsr2_api_x64_orig.dll` in `ffx_fsr2_api_x64.dll`.
 3. Cancella la cartella `fsr4_bridge`.
+4. Se vuoi, cancella anche `%LOCALAPPDATA%\FSR3-4-FRAMEGEN-REDM`, con le scelte del menu.
 
 Se hai perso l'originale, usa la verifica dei file di Steam, Epic o Rockstar Launcher.
 
@@ -202,6 +208,7 @@ Il risultato è `src/build/ffx_fsr2_api_x64.dll`.
 | `bridge.cpp` | Traduzione da FSR 2 a FSR 4 |
 | `present.cpp` | Aggancio alla presentazione dei fotogrammi |
 | `fg.cpp` | Frame generation e protezione dell'HUD |
+| `menu.cpp` | Menu e carattere del contatore |
 | `*test*` | Programmi di prova |
 | `sdk/` | Header di AMD FidelityFX SDK, licenza MIT riportata in ogni file |
 

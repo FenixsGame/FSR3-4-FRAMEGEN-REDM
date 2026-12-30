@@ -72,7 +72,7 @@ Red Dead Redemption 2\
    └─ frame_gen.ini
 ```
 
-**Only want FSR 4, without frame generation?** Delete `frame_gen.ini`.
+**Only want FSR 4, without frame generation?** Delete `frame_gen.ini`. The menu is then not available either.
 
 **Coming from the first version?** Also delete the old `frame_gen.txt`, which is no longer used.
 
@@ -86,37 +86,40 @@ Red Dead Redemption 2\
 
 | Key | What it does |
 |---|---|
-| **F10** | Turns frame generation on or off |
+| **Ins** | Opens or closes the menu |
+| **F10** | Turns frame generation on or off, for the current session only |
 
-While frame generation is on, a **white counter** is shown in the top left corner, for example `85 → 167`: 85 real frames from the game, 167 shown on screen. It starts by itself about a second after you enter the game world.
+Frame generation starts by itself about a second after you enter the game world. A **counter** is shown in the top left corner, for example `85 → 167`: 85 real frames from the game, 167 shown on screen.
 
-### Settings
+### Menu
+
+![The mod's menu](docs/menu.en.png)
+
+The arrow keys select and change entries, **Esc** closes. While the menu is open, the arrows, Enter and Esc do not reach the game.
+
+| Entry | Values |
+|---|---|
+| Frame generation | On or off |
+| FPS counter | On, off, or just a green dot |
+| Counter position | The four corners of the screen |
+| Sharpness | The game's own, or 0 to 100%. High values damage the image: start from 20-30% |
+| FSR version | FSR 4 or FSR 3, from the next time you start the game |
+| Language | IT or EN |
+
+Your choices are saved in `%LOCALAPPDATA%\FSR3-4-FRAMEGEN-REDM\menu.ini`. Delete that file to go back to the defaults.
+
+### Changing the keys
 
 Open `fsr4_bridge\frame_gen.ini` with Notepad. Changes apply the next time you start the game.
 
 | Entry | Values |
 |---|---|
-| `tasto` (key) | Key that turns it on and off: `F1` to `F24` |
-| `contatore` (counter) | `1` = FPS counter, `0` = just a small green square |
+| `menu` | Key that opens the menu: `INS`, `HOME`, `END` or `F1` to `F24` |
+| `tasto` (key) | Key that turns frame generation on and off: same values |
 
 ### Using FSR 3 instead of FSR 4
 
-No files to change: the AMD DLL also contains **FSR 3.1.6**. It is lighter, but the image is slightly less clean. Frame generation works the same way.
-
-1. Close the game, open PowerShell and run:
-
-```powershell
-setx FSR2_BRIDGE_VERSION 3.1.6
-```
-
-2. Restart the PC.
-3. The log (see below) should say `using FSR 3.1.6`.
-
-To go back to FSR 4, run this command and restart the PC again:
-
-```powershell
-reg delete HKCU\Environment /v FSR2_BRIDGE_VERSION /f
-```
+Open the menu, choose **FSR 3** and restart the game. No files to change: the AMD DLL also contains **FSR 3.1.6**. It is lighter, but the image is slightly less clean. Frame generation works the same way.
 
 FSR 3.1.6 has been used in RedM on an integrated Radeon 760M, with frame generation on.
 
@@ -132,6 +135,7 @@ With frame generation you will also find `FG ready` and `FG start`.
 
 ## Known issues
 
+- The menu does not respond to the mouse.
 - While frame generation is on, **the RivaTuner (RTSS) counter is not visible**: it stays underneath our images. Use the mod's own counter.
 - **Halos or slight flicker** around the character, the crosshair and the HUD, mostly when turning the camera quickly.
 - Frame generation costs about 2 ms of GPU time per frame on an RX 7800 XT.
@@ -139,7 +143,8 @@ With frame generation you will also find `FG ready` and `FG start`.
 | Problem | What to do |
 |---|---|
 | The log does not say `using FSR 4.1.2` | Check the file names, and that FSR 2 and DirectX 12 are enabled in game |
-| The counter is missing | Check `frame_gen.ini`, borderless windowed mode and Windows 11, then press F10 |
+| The menu does not open | Check that `frame_gen.ini` exists and that the server does not already use the Ins key |
+| The counter is missing | Check that it is on in the menu, then `frame_gen.ini`, borderless windowed mode and Windows 11. Finally press F10 |
 | The game does not start or crashes | Remove the mod as explained below |
 
 ## Reporting a problem
@@ -176,6 +181,7 @@ With the game closed, in the Red Dead Redemption 2 folder:
 1. Delete `ffx_fsr2_api_x64.dll`.
 2. Rename `ffx_fsr2_api_x64_orig.dll` to `ffx_fsr2_api_x64.dll`.
 3. Delete the `fsr4_bridge` folder.
+4. If you like, also delete `%LOCALAPPDATA%\FSR3-4-FRAMEGEN-REDM`, which holds the menu choices.
 
 If you lost the original, use the file verification in Steam, Epic or the Rockstar Launcher.
 
@@ -202,6 +208,7 @@ The result is `src/build/ffx_fsr2_api_x64.dll`.
 | `bridge.cpp` | Translation from FSR 2 to FSR 4 |
 | `present.cpp` | Hook on frame presentation |
 | `fg.cpp` | Frame generation and HUD protection |
+| `menu.cpp` | Menu and counter lettering |
 | `*test*` | Test programs |
 | `sdk/` | AMD FidelityFX SDK headers, MIT licence included in each file |
 
