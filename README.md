@@ -92,6 +92,27 @@ Apri `fsr4_bridge\frame_gen.ini` con il Blocco note. Le modifiche valgono dal pr
 | `tasto` | Tasto che accende e spegne: da `F1` a `F24` |
 | `contatore` | `1` = contatore FPS, `0` = solo un quadratino verde |
 
+### Usare FSR 3 al posto di FSR 4
+
+Non serve cambiare file: la DLL AMD contiene anche **FSR 3.1.6**. È più leggero, ma l'immagine è un po' meno pulita. La frame generation funziona allo stesso modo.
+
+1. Chiudi il gioco, apri PowerShell e lancia:
+
+```powershell
+setx FSR2_BRIDGE_VERSION 3.1.6
+```
+
+2. Riavvia il PC.
+3. Nel log (vedi sotto) deve comparire `using FSR 3.1.6`.
+
+Per tornare a FSR 4, lancia questo comando e riavvia di nuovo il PC:
+
+```powershell
+reg delete HKCU\Environment /v FSR2_BRIDGE_VERSION /f
+```
+
+FSR 3 è stato provato solo in un programma di test, non ancora in RedM.
+
 ### Come controllare che FSR 4 funzioni
 
 Premi `Win + R`, incolla `%TEMP%\fsr2_bridge.log` e apri il file. Devi trovare:
