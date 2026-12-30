@@ -5,7 +5,6 @@ Porta **AMD FSR 4.1.2** in RedM al posto dell'FSR 2 del gioco e aggiunge una **f
 > ## ⚠️ Leggi prima di installare
 >
 > - **È un progetto sperimentale.** Lo usi a tuo rischio, senza alcuna garanzia.
-> - **La frame generation può ancora far crashare il gioco e riavviare il driver video.** È successo due volte, entrambe con le statistiche di AMD Adrenalin accese o riva tuner RTSS
 > - **Non usarlo in Red Dead Online.** Modifica una DLL del gioco: togli tutto prima di entrarci, altrimenti rischi il ban.
 > - Installazione e rimozione sono **manuali**: fai sempre la copia della DLL originale (passo 2).
 > - Progetto amatoriale, **non affiliato** ad AMD, Rockstar Games, Take-Two o Cfx.re. I marchi sono dei rispettivi proprietari.
@@ -13,7 +12,7 @@ Porta **AMD FSR 4.1.2** in RedM al posto dell'FSR 2 del gioco e aggiunge una **f
 ## Cosa serve
 
 - RedM, con Red Dead Redemption 2 per PC
-- Windows 11 e gioco impostato su **DirectX 12**
+- **Windows 11** (la frame generation non funziona su Windows 10) e gioco impostato su **DirectX 12**
 - Gioco in **finestra senza bordi**
 - Scheda AMD Radeon con driver aggiornati
 
@@ -25,7 +24,7 @@ Chiudi RedM e RDR2 prima di iniziare.
 
 ### 1. Scarica i file
 
-**Da questa repo:** pulsante verde **Code → Download ZIP**, poi estrai. Ti serve la cartella `da-copiare`.
+**Da questa repo:** scarica lo ZIP dall'[ultima versione](https://github.com/FenixsGame/FSR4-FRAMEGEN-REDM/releases) ed estrailo. Ti serve la cartella `da-copiare`.
 
 **Dalla repo ufficiale AMD** (FidelityFX SDK v2.4.0), queste due DLL. Non sono incluse qui:
 
@@ -61,14 +60,16 @@ Red Dead Redemption 2\
 └─ fsr4_bridge\
    ├─ amd_fidelityfx_upscaler_dx12.dll
    ├─ amd_fidelityfx_framegeneration_dx12.dll
-   └─ frame_gen.txt
+   └─ frame_gen.ini
 ```
 
-**Vuoi solo FSR 4, senza frame generation?** Cancella `frame_gen.txt`. È la scelta più prudente: i due crash noti sono avvenuti con la frame generation attiva.
+**Vuoi solo FSR 4, senza frame generation?** Cancella `frame_gen.ini`.
+
+**Avevi la prima versione?** Cancella anche il vecchio `frame_gen.txt`, che non serve più.
 
 ### 4. Imposta il gioco
 
-1. Spegni le **statistiche/overlay di AMD Adrenalin** e chiudi **RivaTuner (RTSS)** e MSI Afterburner.
+1. Spegni le **statistiche/overlay di AMD Adrenalin**: con questa versione non sono ancora state provate e potrebbero far crashare il gioco. RivaTuner (RTSS) può restare aperto.
 2. Avvia RedM.
 3. Nelle impostazioni grafiche scegli DirectX 12, finestra senza bordi e **FSR 2** attivo. Il gioco continuerà a chiamarlo FSR 2, ma sotto lavora FSR 4.
 
@@ -77,11 +78,17 @@ Red Dead Redemption 2\
 | Tasto | Cosa fa |
 |---|---|
 | **F10** | Accende o spegne la frame generation |
-| **F11** | Colora in rosso ciò che viene riconosciuto come HUD (solo per controllo) |
 
-Con la frame generation attiva vedi un **quadratino verde** in alto a sinistra. Parte da sola circa un secondo dopo essere entrati in partita.
+Con la frame generation attiva vedi un **contatore bianco** in alto a sinistra, per esempio `85 → 167`: 85 fotogrammi reali del gioco, 167 mostrati sullo schermo. Parte da sola circa un secondo dopo essere entrati in partita.
 
-Il contatore FPS del gioco può mostrare solo i fotogrammi reali, non quelli generati.
+### Impostazioni
+
+Apri `fsr4_bridge\frame_gen.ini` con il Blocco note. Le modifiche valgono dal prossimo avvio del gioco.
+
+| Voce | Valori |
+|---|---|
+| `tasto` | Tasto che accende e spegne: da `F1` a `F24` |
+| `contatore` | `1` = contatore FPS, `0` = solo un quadratino verde |
 
 ### Come controllare che FSR 4 funzioni
 
@@ -95,15 +102,14 @@ Con la frame generation trovi anche `FG ready` e `FG start`.
 
 ## Problemi noti
 
-- **Crash con riavvio del driver** (errore `ERR_GFX_STATE`), vedi l'avviso in alto.
-- **RivaTuner / RTSS non è compatibile** con la frame generation. Se è aperto all'avvio, la frame generation resta spenta. Non aprirlo a gioco avviato.
+- Con la frame generation accesa **il contatore di RivaTuner (RTSS) non si vede**: resta sotto le nostre immagini. Usa quello della mod.
 - **Aloni o piccoli flicker** attorno al personaggio, al mirino e all'HUD, soprattutto muovendo in fretta la visuale.
 - La frame generation costa circa 2 ms di GPU per fotogramma sulla RX 7800 XT.
 
 | Problema | Cosa fare |
 |---|---|
 | Nel log non c'è `using FSR 4.1.2` | Controlla i nomi dei file e che in gioco siano attivi FSR 2 e DirectX 12 |
-| Manca il quadratino verde | Controlla `frame_gen.txt`, la finestra senza bordi, RTSS chiuso, poi premi F10 |
+| Manca il contatore | Controlla `frame_gen.ini`, la finestra senza bordi e Windows 11, poi premi F10 |
 | Il gioco non parte o crasha | Rimuovi la mod come spiegato sotto |
 
 Se segnali un problema, allega `%TEMP%\fsr2_bridge.log` **prima di riaprire il gioco** e indica scheda video, driver e overlay attivi.
@@ -122,7 +128,7 @@ Se hai perso l'originale, usa la verifica dei file di Steam, Epic o Rockstar Lau
 
 1. Il gioco carica `ffx_fsr2_api_x64.dll` convinto che sia FSR 2.
 2. La nostra DLL traduce le chiamate e le passa a FSR 4. Se FSR 4 non è disponibile, usa l'FSR 2 originale.
-3. Per la frame generation copia ogni fotogramma finito, ne calcola uno intermedio con la libreria AMD e li mostra in un livello sopra la finestra del gioco.
+3. Per la frame generation copia ogni fotogramma finito, ne calcola uno intermedio con la libreria AMD e li mostra in un livello sopra la finestra del gioco, con l'API di presentazione di Windows 11.
 4. L'HUD viene riconosciuto da come si muove: se la visuale gira e un pixel resta fermo, è interfaccia. Quei pixel si prendono dal fotogramma reale, così le scritte non tremano.
 
 ### Compilare da sé
@@ -143,6 +149,10 @@ Il risultato è `src/build/ffx_fsr2_api_x64.dll`.
 | `fg.cpp` | Frame generation e protezione dell'HUD |
 | `*test*` | Programmi di prova |
 | `sdk/` | Header di AMD FidelityFX SDK, licenza MIT riportata in ogni file |
+
+## Licenza
+
+Il nostro codice e la nostra DLL sono sotto [licenza MIT](LICENSE). I file in `src/sdk` sono di AMD, con la loro licenza MIT riportata in ogni file.
 
 ## Crediti
 

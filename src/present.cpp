@@ -1,5 +1,5 @@
 // Hooks Present and ExecuteCommandLists: logs timings and drives frame generation (fg.cpp).
-// Active only if fsr4_bridge\observe_present.txt or frame_gen.txt exists.
+// Active only if fsr4_bridge\observe_present.txt or frame_gen.ini exists.
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -149,7 +149,7 @@ extern "C" void present_start(void *device, const wchar_t *dir) {
     wchar_t flag[MAX_PATH];
     if (wcslen(dir) + 40 > MAX_PATH) return;
     wcscpy(flag, dir);
-    wcscat(flag, L"fsr4_bridge\\frame_gen.txt");
+    wcscat(flag, L"fsr4_bridge\\frame_gen.ini");
     bool gen = GetFileAttributesW(flag) != INVALID_FILE_ATTRIBUTES;
     wcscpy(flag, dir);
     wcscat(flag, L"fsr4_bridge\\observe_present.txt");
@@ -183,7 +183,7 @@ extern "C" void present_start(void *device, const wchar_t *dir) {
                   swap_slot(&vt[8], (void *)on_present) && swap_slot(&vt[22], (void *)on_present1);
         bool okq = ok && swap_slot(&qt[10], (void *)on_execute);
         bridge_log("present observer: %s, queue observer: %s\n", ok ? "on" : "FAILED", okq ? "on" : "FAILED");
-        if (gen && okq) bridge_log("frame generation: %s\n", fg_load(dir, execute_, present_) ? "loaded" : "FAILED");
+        if (gen && okq) bridge_log("frame generation: %s\n", fg_load(dir, execute_) ? "loaded" : "FAILED");
     } else
         bridge_log("present observer: not started (0x%lx)\n", (unsigned long)hr);
     if (sc) sc->Release();

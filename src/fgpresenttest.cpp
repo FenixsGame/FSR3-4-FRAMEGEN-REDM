@@ -1,4 +1,6 @@
-// Usage: fgpresenttest.exe <folder with the FSR2 dlls and fsr4_bridge\frame_gen.txt> [width height]
+#include <d3d11_4.h>
+#include <algorithm>
+// Usage: fgpresenttest.exe <folder with the FSR2 dlls and fsr4_bridge\frame_gen.ini, contatore=0> [width height]
 // Plays a fake game (panning scene + still HUD) at 60 fps in a real window and records every image the
 // frame generation layer presents: content, order and timing. Then: menu, fast phase, context rebuild.
 #include <windows.h>
@@ -11,6 +13,7 @@
 #include <thread>
 #include <vector>
 #include "fsr22.h"
+#include "presentation.h"
 #define OK(e) do { HRESULT h_ = (e); if (FAILED(h_)) { printf("FAIL %s 0x%lx\n", #e, (long)h_); exit(1); } } while (0)
 static UINT DW = 960, DH = 540, RW = 640, RH = 360;
 static const UINT LOOP = 24, CAPS = 60;
@@ -94,14 +97,11 @@ static void patchImports(HMODULE m) {
 static ID3D12Device *dev;
 static IDXGISwapChain3 *gameChain;
 // ---- spy installed before the bridge, so the bridge calls it as "the original"
-typedef HRESULT(STDMETHODCALLTYPE *PresentFn)(IDXGISwapChain *, UINT, UINT);
 typedef void(STDMETHODCALLTYPE *ExecFn)(ID3D12CommandQueue *, UINT, ID3D12CommandList *const *);
-static PresentFn realPresent; static ExecFn realExec;
-static __thread ID3D12CommandQueue *threadQueue;
+static ExecFn realExec;
 static std::vector<double> times;
 static struct { ID3D12Resource *buf; ID3D12CommandAllocator *al; ID3D12GraphicsCommandList *l; } cap[CAPS];
 static volatile LONG capturing; static UINT caps, pitch;
-static void STDMETHODCALLTYPE spyExec(ID3D12CommandQueue *q, UINT n, ID3D12CommandList *const *l) { threadQueue = q; realExec(q, n, l); }
 static void barrier(ID3D12GraphicsCommandList *l, ID3D12Resource *r, D3D12_RESOURCE_STATES a, D3D12_RESOURCE_STATES b) {
     D3D12_RESOURCE_BARRIER x = {}; x.Transition.pResource = r; x.Transition.StateBefore = a; x.Transition.StateAfter = b; l->ResourceBarrier(1, &x);
 }
@@ -111,19 +111,23 @@ static void copy(ID3D12GraphicsCommandList *l, ID3D12Resource *b, UINT64 off, ID
     T.pResource = t; T.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     l->CopyTextureRegion(up ? &T : &B, 0, 0, 0, up ? &B : &T, nullptr);
 }
-static HRESULT STDMETHODCALLTYPE spyPresent(IDXGISwapChain *sc, UINT s, UINT f) {
-    if (sc == (IDXGISwapChain *)gameChain) return realPresent(sc, s, f);
-    if (capturing && caps < CAPS) {
-        IDXGISwapChain3 *s3; OK(sc->QueryInterface(IID_PPV_ARGS(&s3)));
-        ID3D12Resource *b; OK(s3->GetBuffer(s3->GetCurrentBackBufferIndex(), IID_PPV_ARGS(&b))); s3->Release();
-        auto &c = cap[caps++];
-        barrier(c.l, b, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        copy(c.l, c.buf, 0, b, DXGI_FORMAT_B8G8R8A8_UNORM, DW, DH, pitch, false);
-        barrier(c.l, b, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT);
-        OK(c.l->Close()); ID3D12CommandList *ls[] = {c.l}; realExec(threadQueue, 1, ls); b->Release();
-    }
+// The layer is spied through the presentation API: which buffer is set, and when it is presented.
+typedef HRESULT(STDMETHODCALLTYPE *AddFn)(IPresentationManager *, IUnknown *, IPresentationBuffer **); typedef HRESULT(STDMETHODCALLTYPE *SetFn)(IPresentationSurface *, IPresentationBuffer *);
+typedef HRESULT(STDMETHODCALLTYPE *ShowFn)(IPresentationManager *); static AddFn realAdd; static SetFn realSet; static ShowFn realShow;
+static struct { IPresentationBuffer *p; ID3D12Resource *t; } made[64]; static int nMade; static ID3D12Resource *current; static ID3D12CommandQueue *spyQ; static ID3D12Fence *spyF; static UINT64 spyV;
+static HRESULT STDMETHODCALLTYPE spyAdd(IPresentationManager *m, IUnknown *r, IPresentationBuffer **b) {
+    HRESULT hr = realAdd(m, r, b); IDXGIResource1 *x; HANDLE h; OK(r->QueryInterface(IID_PPV_ARGS(&x))); OK(x->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &h)); x->Release();
+    made[nMade % 64].p = *b; OK(dev->OpenSharedHandle(h, IID_PPV_ARGS(&made[nMade % 64].t))); nMade++; CloseHandle(h); return hr;
+}
+static HRESULT STDMETHODCALLTYPE spySet(IPresentationSurface *s, IPresentationBuffer *b) { for (int k = 0; k < 64 && k < nMade; k++) if (made[k].p == b) current = made[k].t; return realSet(s, b); }
+static HRESULT STDMETHODCALLTYPE spyShow(IPresentationManager *m) {
     times.push_back(now());
-    return realPresent(sc, s, f);
+    if (capturing && caps < CAPS) {
+        auto &c = cap[caps++]; auto CO = D3D12_RESOURCE_STATE_COMMON, SRC = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        barrier(c.l, current, CO, SRC); copy(c.l, c.buf, 0, current, DXGI_FORMAT_B8G8R8A8_UNORM, DW, DH, pitch, false); barrier(c.l, current, SRC, CO);
+        OK(c.l->Close()); ID3D12CommandList *ls[] = {c.l}; realExec(spyQ, 1, ls); spyQ->Signal(spyF, ++spyV); spyF->SetEventOnCompletion(spyV, nullptr);
+    }
+    return realShow(m);
 }
 static void patch(void **slot, void *fn) { DWORD o; VirtualProtect(slot, 8, PAGE_READWRITE, &o); *slot = fn; VirtualProtect(slot, 8, o, &o); }
 
@@ -159,7 +163,13 @@ int main(int argc, char **argv) {
     DXGI_SWAP_CHAIN_DESC1 d = {}; d.Width = DW; d.Height = DH; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; d.BufferCount = 3; d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     IDXGISwapChain1 *s1; OK(fac->CreateSwapChainForHwnd(q, w, &d, nullptr, nullptr, &s1)); OK(s1->QueryInterface(IID_PPV_ARGS(&gameChain)));
     void **vt = *(void ***)gameChain, **qt = *(void ***)q;
-    realPresent = (PresentFn)vt[8]; realExec = (ExecFn)qt[10]; patch(&vt[8], (void *)spyPresent); patch(&qt[10], (void *)spyExec);
+    realExec = (ExecFn)qt[10];
+    { D3D12_COMMAND_QUEUE_DESC x = {}; OK(dev->CreateCommandQueue(&x, IID_PPV_ARGS(&spyQ))); OK(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&spyF)));
+      ID3D11Device *d11; OK(D3D11CreateDevice(ad, D3D_DRIVER_TYPE_UNKNOWN, 0, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, 0, 0, D3D11_SDK_VERSION, &d11, 0, 0));
+      HMODULE dc = LoadLibraryA("dcomp.dll"); IPresentationFactory *f; IPresentationManager *m; IPresentationSurface *s; HANDLE h;
+      OK(((HRESULT(WINAPI *)(IUnknown *, REFIID, void **))GetProcAddress(dc, "CreatePresentationFactory"))(d11, IID_PresentationFactory, (void **)&f)); OK(f->CreatePresentationManager(&m));
+      OK(((HRESULT(WINAPI *)(DWORD, void *, HANDLE *))GetProcAddress(dc, "DCompositionCreateSurfaceHandle"))(3, 0, &h)); OK(m->CreatePresentationSurface(h, &s));
+      void **a = *(void ***)m, **b = *(void ***)s; realAdd = (AddFn)a[3]; realShow = (ShowFn)a[9]; realSet = (SetFn)b[4]; patch(&a[3], (void *)spyAdd); patch(&a[9], (void *)spyShow); patch(&b[4], (void *)spySet); }
     pitch = (DW * 4 + 255) & ~255u;
     for (auto &c : cap) { c.buf = buf((UINT64)pitch * DH, false); OK(dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&c.al))); OK(dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, c.al, nullptr, IID_PPV_ARGS(&c.l))); }
 
@@ -217,11 +227,19 @@ int main(int argc, char **argv) {
     };
     const double MS = 1000.0 / 60;
     times.reserve(20000);
-    if (getenv("FGPT_TINT")) { f11 = true; play(1, MS, true); f11 = false; }
+    if (getenv("FGPT_TINT")) { // needs prova_hud=1
+        f11 = true; play(1, MS, true); f11 = false; }
+    if (const char *f = getenv("FGPT_SHOT")) { // saves the corner of the screen, to look at the counter
+        play(300, 1000.0 / 85, true); HDC s = GetDC(nullptr), m = CreateCompatibleDC(s); BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), 240, -60, 1, 32}}; void *px; HBITMAP b = CreateDIBSection(m, &bi, 0, &px, nullptr, 0); SelectObject(m, b); BitBlt(m, 0, 0, 240, 60, s, 0, 0, SRCCOPY);
+        FILE *o = fopen(f, "wb"); BITMAPFILEHEADER h = {0x4d42, 54 + 240 * 60 * 4, 0, 0, 54}; fwrite(&h, 14, 1, o); fwrite(&bi, 40, 1, o); fwrite(px, 240 * 60 * 4, 1, o); fclose(o); f10 = true; size_t n = play(20, MS, true); f10 = false; n = play(30, MS, true); printf("after the key: %zu shown\n", n); idle(); return destroy(ctx.data());
+    }
     if (getenv("FGPT_HANG")) { // a GPU that stops for 2 s: the bridge must write its black box and the game must survive
         play(120, MS, true); ID3D12Fence *g; OK(dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&g))); q->Wait(g, 1);
         std::thread([&] { Sleep(2000); g->Signal(1); }).detach(); play(60, MS, true); idle(); int de = destroy(ctx.data());
         printf("hang: errors %d destroy %d removed 0x%lx\n", bad, de, (long)dev->GetDeviceRemovedReason()); return bad || de;
+    }
+    if (getenv("FGPT_REMOVE")) { // a removed device: the black box must notice at once
+        play(120, MS, true); ID3D12Device5 *d5; OK(dev->QueryInterface(IID_PPV_ARGS(&d5))); d5->RemoveDevice(); Sleep(200); puts("removed"); fflush(stdout); TerminateProcess(GetCurrentProcess(), 0);
     }
     if (const char *st = getenv("FGPT_STRESS")) { // F10 at random moments with a busy GPU
         srand(atoi(st)); double t0 = now(), end = t0 + 45000; int keys = 0; ID3D12Resource *heavy = tex(DXGI_FORMAT_R16G16B16A16_FLOAT, DW, DH, false, DST);
@@ -236,10 +254,16 @@ int main(int argc, char **argv) {
     if (argc > 4) { // speed: how much game time the layer costs
         ID3D12Resource *heavy = tex(DXGI_FORMAT_R16G16B16A16_FLOAT, DW, DH, false, DST); // about as busy as the real game
         if (getenv("FGPT_LOAD")) extraCopies = [&] { barrier(l, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE); for (int k = atoi(getenv("FGPT_LOAD")); k--;) l->CopyResource(heavy, out); barrier(l, out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_UNORDERED_ACCESS); };
+        if (getenv("FGPT_LOAD")) { // saturated GPU, like the real game
+            double lm = getenv("FGPT_MS") ? atof(getenv("FGPT_MS")) : 1; play(300, lm, true); inPresent = maxPresent = 0; size_t f0 = times.size(); double t0 = now(); play(500, lm, true); double per = (now() - t0) / 500; long n = times.size() - f0;
+            std::vector<double> d; double m = 0, sq = 0; for (long k = 1; k < n; k++) d.push_back(times[f0 + k] - times[f0 + k - 1]); for (double x : d) m += x / d.size(); for (double x : d) sq += (x - m) * (x - m) / d.size(); std::sort(d.begin(), d.end());
+            printf("busy GPU: game %.2f ms | shown %ld | interval avg %.2f sd %.2f, 1%% %.2f 5%% %.2f 95%% %.2f 99%% %.2f | game Present %.2f max %.1f | errors %d removed 0x%lx\n", per, n, m, sqrt(sq), d[d.size() / 100], d[d.size() / 20], d[d.size() * 95 / 100], d[d.size() * 99 / 100], inPresent / 500, maxPresent, bad, (long)dev->GetDeviceRemovedReason());
+            destroy(ctx.data()); return bad;
+        }
         for (double ms : {MS, 10.0, 7.7, 5.0}) { play(150, ms, true); inPresent = inFence = maxPresent = 0; double t0 = now(); size_t n = play(200, ms, true);
             double sum = 0, sq = 0; size_t c = 0; for (size_t k = times.size() - n + 1; n && k < times.size(); k++, c++) { double v = times[k] - times[k - 1]; sum += v; sq += v * v; }
             printf("interval %.2f sd %.2f | ", c ? sum / c : 0, c ? sqrt(sq / c - sum / c * sum / c) : 0);
-            printf("asked %.1f ms -> game %.2f ms | shown %zu | per frame: Present %.2f (max %.1f) GPU wait %.2f\n", ms, (now() - t0) / 200, n, inPresent / 200, maxPresent, inFence / 200); if (getenv("FGPT_LOAD")) break; }
+            printf("asked %.1f ms -> game %.2f ms | shown %zu | per frame: Present %.2f (max %.1f) GPU wait %.2f\n", ms, (now() - t0) / 200, n, inPresent / 200, maxPresent, inFence / 200); }
         idle(); destroy(ctx.data()); return 0;
     }
     play(getenv("FGPT_WARM") ? atoi(getenv("FGPT_WARM")) : 240, MS, true); // 4 s for the interface map to settle; warm-up: the layer must switch on by itself

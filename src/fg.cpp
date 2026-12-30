@@ -1,7 +1,10 @@
-// Frame generation (AMD FSR 3.1). Active only if fsr4_bridge\frame_gen.txt exists.
+// Frame generation (AMD FSR 3.1). Active only if fsr4_bridge\frame_gen.ini exists.
 // The game's swapchain is never altered: generated and real frames are shown in our own opaque layer
-// above the window, presented by our own thread and queue. Any failure just hides that layer.
+// above the window, by our own thread and queue. It does not use a DXGI swapchain: overlays (RivaTuner, AMD's
+// statistics) hook its Present and draw into it from the wrong queue, which makes Windows remove the GPU device.
+// Any failure just hides that layer.
 #include <windows.h>
+#include <d3d11_4.h>
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dcomp.h>
@@ -12,8 +15,9 @@
 #include "bridge.h"
 #include "fsr22.h"
 #include "fg.h"
+#include "presentation.h"
 
-static const int SLOTS = 4, HOLD = 60;          // HOLD: frames with (or without) the upscaler before switching
+static const int SLOTS = 4, HOLD = 60, BUFFERS = 5;          // HOLD: frames with (or without) the upscaler before switching
 
 template <class T> static void drop(T *&p) { if (p) p->Release(); p = nullptr; }
 static double now_ms() {
@@ -29,7 +33,6 @@ static PfnFfxDestroyContext destroy_;
 static PfnFfxConfigure configure_;
 static PfnFfxDispatch dispatch_;
 static FgExecute execute_;
-static FgPresent present_;
 static bool loaded;
 
 // The interface is found by how it moves: when the view turns, the world follows the game's motion vectors
@@ -165,14 +168,17 @@ static struct State {
     ID3D12CommandQueue *gameQueue, *showQueue;
     ID3D12CommandAllocator *showAlloc[8];
     UINT64 showAllocAt[8];
-    IDXGISwapChain3 *chain;
-    ID3D12Resource *back[3];
+    ID3D11Device *d11;           // owns the layer's buffers, nothing else
+    IPresentationManager *manager;
+    IPresentationSurface *surface;
+    IUnknown *content;
+    struct { ID3D12Resource *tex; IPresentationBuffer *p; bool staged; } buf[BUFFERS];
     IDCompositionDevice *dcomp;
     IDCompositionTarget *target;
     IDCompositionVisual *visual;
     ID3D12Resource *boxBuf; // last step finished by the GPU, readable even after it hangs
     volatile UINT *box;
-    HANDLE thread, sem, evt, showEvt, timer, room;
+    HANDLE thread, sem, evt, showEvt, timer, gone, watch, handle;
     Job jobs[16];
     volatile LONG head, tail, quit, failed;
 } S;
@@ -182,6 +188,8 @@ static volatile LONG recorded, executed; // id of the last prepare recorded / su
 static LONG lastShown = -1, nextId;
 static bool active, on = true, tint, keyWas, tintWas, resetNext;
 static double lastPresent, ema;
+static int keyCode = VK_F10, counter = 1, debugKey; // frame_gen.ini
+static int fpsReal, fpsShown;                      // show thread only
 static int streak;
 struct Stats { long real, gen, dropped, overlap, late, skipped; double gpu; long gpuN; };
 static Stats st;
@@ -223,7 +231,17 @@ static void autopsy(const char *why) {
                S.showFence->GetCompletedValue(), S.showValue, (unsigned long)S.dev->GetDeviceRemovedReason());
 }
 
+static void CALLBACK on_removed(void *, BOOLEAN) { autopsy("the GPU device was removed"); }
+
 // ---------------------------------------------------------------- show thread
+
+static bool finished(UINT64 value) { // waits until our queue has done this much
+    if (S.showFence->GetCompletedValue() >= value) return true;
+    S.showFence->SetEventOnCompletion(value, S.showEvt);
+    if (WaitForSingleObject(S.showEvt, 1000) == WAIT_OBJECT_0) return true;
+    autopsy("our queue is stuck");
+    return false;
+}
 
 static void sleep_until(double t) {
     double left = t - now_ms();
@@ -236,46 +254,106 @@ static void sleep_until(double t) {
     while (now_ms() < t) YieldProcessor();
 }
 
-static bool show(ID3D12Resource *tex) {
-    // Present must never wait for the screen: it would hold the driver and stall the game. Wait here, or skip.
-    if (WaitForSingleObject(S.room, 8) == WAIT_TIMEOUT) { InterlockedIncrement(&st.skipped); return true; }
-    int a = S.showValue % 8;
-    if (S.showFence->GetCompletedValue() < S.showAllocAt[a]) {
-        S.showFence->SetEventOnCompletion(S.showAllocAt[a], S.showEvt);
-        if (WaitForSingleObject(S.showEvt, 1000)) { autopsy("our queue is stuck"); return false; }
+// "85 -> 170": real and shown frames per second, kept as horizontal runs of pixels to clear.
+static D3D12_RECT ink[1500], shade[1500]; // show thread only
+static int inkN;
+static void write_counter() {
+    const int H = S.display.h / 48 < 16 ? 16 : S.display.h / 48, W = H * 8;
+    wchar_t text[24];
+    int n = wsprintfW(text, L"%d \x2192 %d", fpsReal, fpsShown);
+    BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), W, -H, 1, 32, BI_RGB}};
+    UINT32 *px = nullptr;
+    HDC dc = CreateCompatibleDC(nullptr);
+    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&px, nullptr, 0);
+    HFONT font = CreateFontW(-H * 3 / 4, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, NONANTIALIASED_QUALITY, 0, L"Segoe UI");
+    inkN = 0;
+    if (dc && px && font) {
+        HGDIOBJ oldB = SelectObject(dc, bmp), oldF = SelectObject(dc, font);
+        SetTextColor(dc, 0xffffff);
+        SetBkMode(dc, TRANSPARENT);
+        TextOutW(dc, 0, 0, text, n);
+        GdiFlush();
+        for (int y = 0; y < H; y++)
+            for (int x = 0, a; x < W && inkN < 1500; x++) {
+                if (!(px[y * W + x] & 0xffffff)) continue;
+                for (a = x; x < W && (px[y * W + x] & 0xffffff);) x++;
+                ink[inkN] = {12 + a, 8 + y, 12 + x, 9 + y};
+                shade[inkN++] = {13 + a, 9 + y, 13 + x, 10 + y}; // keeps white readable on snow and sky
+            }
+        SelectObject(dc, oldB);
+        SelectObject(dc, oldF);
     }
-    if (FAILED(S.showAlloc[a]->Reset()) || FAILED(S.showList->Reset(S.showAlloc[a], nullptr))) return false;
-    UINT i = S.chain->GetCurrentBackBufferIndex();
+    if (font) DeleteObject(font);
+    if (bmp) DeleteObject(bmp);
+    if (dc) DeleteDC(dc);
+}
+
+// Copies an image into a free buffer of the layer. -1: none is free, -2: error.
+static int stage(ID3D12Resource *tex) {
+    int i = -1;
+    for (int wait = 0; wait < 9 && i < 0; wait++) {
+        if (wait) Sleep(1);
+        for (int k = 0; k < BUFFERS && i < 0; k++) {
+            boolean yes = FALSE;
+            if (!S.buf[k].staged && SUCCEEDED(S.buf[k].p->IsAvailable(&yes)) && yes) i = k;
+        }
+    }
+    if (i < 0) { InterlockedIncrement(&st.skipped); return -1; }
+    int a = S.showValue % 8;
+    if (!finished(S.showAllocAt[a])) return -2;
+    if (FAILED(S.showAlloc[a]->Reset()) || FAILED(S.showList->Reset(S.showAlloc[a], nullptr))) return -2;
     ID3D12GraphicsCommandList *l = S.showList;
+    ID3D12Resource *to = S.buf[i].tex;
     mark(l, B_SHOWING, (UINT)S.showValue + 1);
-    barrier(l, S.back[i], D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST);
-    l->CopyResource(S.back[i], tex); // tex is promoted from COMMON to COPY_SOURCE
-    barrier(l, S.back[i], D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
+    barrier(l, to, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST);
+    l->CopyResource(to, tex); // tex is promoted from COMMON to COPY_SOURCE
+    barrier(l, to, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
     D3D12_CPU_DESCRIPTOR_HANDLE rtv = S.rtvs->GetCPUDescriptorHandleForHeapStart();
     rtv.ptr += i * S.dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
     const float green[4] = {0, 1, 0, 1};
     D3D12_RECT square = {8, 8, 18, 18}; // tells the player that frame generation is on
-    l->ClearRenderTargetView(rtv, green, 1, &square);
-    barrier(l, S.back[i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
+    const float white[4] = {1, 1, 1, 1}, black[4] = {0, 0, 0, 1};
+    if (counter && inkN) {
+        l->ClearRenderTargetView(rtv, black, inkN, shade);
+        l->ClearRenderTargetView(rtv, white, inkN, ink);
+    } else if (!counter) l->ClearRenderTargetView(rtv, green, 1, &square);
+    barrier(l, to, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COMMON);
     mark(l, B_SHOWN, (UINT)S.showValue + 1);
-    if (FAILED(l->Close())) return false;
+    if (FAILED(l->Close())) return -2;
     ID3D12CommandList *ls[] = {l};
     execute_(S.showQueue, 1, ls);
-    HRESULT hr = present_(S.chain, 0, 0);
     S.showQueue->Signal(S.showFence, ++S.showValue);
     S.showAllocAt[a] = S.showValue;
+    S.buf[i].staged = true;
+    return i;
+}
+
+static bool flip(int i) {
+    if (i < 0) return i == -1;
+    S.buf[i].staged = false;
+    HRESULT hr = S.surface->SetBuffer(S.buf[i].p);
+    if (SUCCEEDED(hr)) hr = S.manager->Present();
     if (FAILED(hr)) bridge_log("FG present failed 0x%lx\n", (unsigned long)hr);
     return SUCCEEDED(hr);
+}
+
+// Is the next frame already finished? The game submits frames ahead of the GPU, so a queued one alone means nothing.
+static bool behind() {
+    if (S.head == S.tail) return false;
+    int next = S.jobs[S.tail % 16].slot;
+    return next < 0 || S.gameFence->GetCompletedValue() >= S.slot[next].readyAt;
 }
 
 static DWORD WINAPI show_thread(void *) {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
     bool visible = false;
-    double lastReal = 0, lastReady = 0, iv = 1000.0 / 60;
+    double lastReal = 0, lastReady = 0, iv = 1000.0 / 60, since = 0;
+    int reals = 0, shown = 0;
     auto hide = [&] {
         if (visible) { S.visual->SetContent(nullptr); S.dcomp->Commit(); }
         visible = false;
-        lastReady = 0;
+        lastReady = since = 0;
+        inkN = 0;
     };
     while (!S.quit) {
         // A game that stops presenting (loading, pause) must not leave an old frame on top.
@@ -302,20 +380,35 @@ static DWORD WINAPI show_thread(void *) {
         double ready = now_ms();
         if (lastReady && ready - lastReady < 60) iv += (ready - lastReady - iv) * 0.1;
         lastReady = ready;
-        if (ok && s.hasGen && S.head != S.tail) InterlockedIncrement(&st.late); // behind: real frame only
-        else if (ok && s.hasGen) {
-            double t = lastReal + iv * 0.45, cap = ready + iv * 0.5;
-            sleep_until(t < cap ? t : cap);
-            ok = show(s.gen);
-            double shown = now_ms();
-            if (ok && S.head == S.tail) sleep_until(shown + iv * 0.5);
-        }
-        if (ok) ok = show(s.cur);
-        lastReal = now_ms();
+        // Both images are copied ahead: showing one is then immediate, however busy the GPU is.
+        int gen = -1, real = -1;
+        if (ok && s.hasGen && behind()) InterlockedIncrement(&st.late); // behind: real frame only
+        else if (ok && s.hasGen) gen = stage(s.gen);
+        if (ok) real = stage(s.cur);
+        ok = ok && gen != -2 && real != -2 && finished(S.showValue);
         s.doneAt = S.showValue;
         InterlockedExchange(&s.busy, 2);
+        if (ok && gen >= 0) {
+            double t = lastReal + iv * 0.45, cap = ready + iv * 0.5;
+            sleep_until(t < cap ? t : cap);
+            ok = flip(gen);
+            double at = now_ms();
+            shown += ok;
+            if (ok && !behind()) sleep_until(at + iv * 0.5);
+        }
+        if (ok) ok = flip(real);
+        lastReal = now_ms();
+        if (ok && real >= 0) { reals++; shown++; }
+        if (!since || lastReal - since > 2000) { since = lastReal; reals = shown = 0; } // just switched on
+        else if (lastReal - since >= 500) {
+            fpsReal = (int)(reals * 1000 / (lastReal - since) + 0.5);
+            fpsShown = (int)(shown * 1000 / (lastReal - since) + 0.5);
+            since = lastReal;
+            reals = shown = 0;
+            if (counter) write_counter();
+        }
         if (!ok) { InterlockedExchange(&S.failed, 1); hide(); }
-        else if (!visible) { visible = SUCCEEDED(S.visual->SetContent(S.chain)) && SUCCEEDED(S.dcomp->Commit()); }
+        else if (!visible) { visible = SUCCEEDED(S.visual->SetContent(S.content)) && SUCCEEDED(S.dcomp->Commit()); }
     }
     hide();
     return 0;
@@ -331,6 +424,8 @@ static void post(int slot) {
 // ---------------------------------------------------------------- setup
 
 static void teardown() {
+    if (S.watch) UnregisterWaitEx(S.watch, INVALID_HANDLE_VALUE);
+    S.watch = nullptr;
     if (S.thread) {
         InterlockedExchange(&S.quit, 1);
         ReleaseSemaphore(S.sem, 1, nullptr);
@@ -358,15 +453,16 @@ static void teardown() {
     drop(S.visual); drop(S.target);
     if (S.dcomp) S.dcomp->Commit();
     drop(S.dcomp);
-    for (auto &b : S.back) drop(b);
-    drop(S.chain);
+    drop(S.content); drop(S.surface);
+    for (auto &b : S.buf) { drop(b.p); drop(b.tex); }
+    drop(S.manager); drop(S.d11);
     for (auto &s : S.slot) { drop(s.cur); drop(s.gen); drop(s.alloc); }
     for (auto &a : S.showAlloc) drop(a);
     drop(S.list); drop(S.showList); drop(S.heap); drop(S.rtvs); drop(S.root); drop(S.made); drop(S.motion); drop(S.hud[0]); drop(S.hud[1]);
     for (auto &p : S.pso) drop(p);
     drop(S.times); drop(S.timeBuf); drop(S.boxBuf);
     drop(S.gameFence); drop(S.showFence); drop(S.showQueue);
-    HANDLE hs[] = {S.sem, S.evt, S.showEvt, S.timer, S.room};
+    HANDLE hs[] = {S.sem, S.evt, S.showEvt, S.timer, S.gone, S.handle};
     for (HANDLE h : hs) if (h) CloseHandle(h);
     State keep = {};
     keep.dev = S.dev; keep.render = S.render; keep.display = S.display;
@@ -417,8 +513,62 @@ static void run(ID3D12GraphicsCommandList *l, int pass, int table, ID3D12Resourc
     l->Dispatch((gx + 7) / 8, (gy + 7) / 8, 1);
 }
 
+static HRESULT build_layer(HMODULE dc) {
+    auto factory = (HRESULT(WINAPI *)(IUnknown *, REFIID, void **))GetProcAddress(dc, "CreatePresentationFactory");
+    auto handle = (HRESULT(WINAPI *)(DWORD, SECURITY_ATTRIBUTES *, HANDLE *))GetProcAddress(dc, "DCompositionCreateSurfaceHandle");
+    HMODULE m = LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32), x = GetModuleHandleW(L"dxgi.dll");
+    auto device = m ? (PFN_D3D11_CREATE_DEVICE)GetProcAddress(m, "D3D11CreateDevice") : nullptr;
+    auto dxgi = x ? (HRESULT(WINAPI *)(UINT, REFIID, void **))GetProcAddress(x, "CreateDXGIFactory2") : nullptr;
+    if (!factory || !handle || !device || !dxgi) return E_NOINTERFACE; // Windows 10
+    HRESULT hr;
+    IDXGIFactory4 *f = nullptr;
+    IDXGIAdapter *ad = nullptr;
+    IPresentationFactory *pf = nullptr;
+    // The layer's buffers must belong to a D3D11 device; D3D12 opens them by handle.
+    if (SUCCEEDED(hr = dxgi(0, IID_PPV_ARGS(&f)))) hr = f->EnumAdapterByLuid(S.dev->GetAdapterLuid(), IID_PPV_ARGS(&ad));
+    if (SUCCEEDED(hr)) hr = device(ad, D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED |
+                                   D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS, nullptr, 0, D3D11_SDK_VERSION, &S.d11, nullptr, nullptr);
+    if (SUCCEEDED(hr)) hr = factory(S.d11, IID_PresentationFactory, (void **)&pf);
+    if (SUCCEEDED(hr) && !pf->IsPresentationSupported()) hr = DXGI_ERROR_UNSUPPORTED;
+    if (SUCCEEDED(hr)) hr = pf->CreatePresentationManager(&S.manager);
+    if (SUCCEEDED(hr)) hr = handle(3 /* COMPOSITIONOBJECT_ALL_ACCESS */, nullptr, &S.handle);
+    if (SUCCEEDED(hr)) hr = S.manager->CreatePresentationSurface(S.handle, &S.surface);
+    if (SUCCEEDED(hr)) hr = S.dcomp->CreateSurfaceFromHandle(S.handle, &S.content);
+    drop(pf); drop(ad); drop(f);
+    RECT all = {0, 0, (LONG)S.display.w, (LONG)S.display.h};
+    if (SUCCEEDED(hr)) hr = S.surface->SetSourceRect(&all);
+    if (SUCCEEDED(hr)) hr = S.surface->SetAlphaMode(DXGI_ALPHA_MODE_IGNORE);
+    if (SUCCEEDED(hr)) hr = S.surface->SetColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+    D3D12_DESCRIPTOR_HEAP_DESC rd = {D3D12_DESCRIPTOR_HEAP_TYPE_RTV, BUFFERS, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
+    if (SUCCEEDED(hr)) hr = S.dev->CreateDescriptorHeap(&rd, IID_PPV_ARGS(&S.rtvs));
+    if (FAILED(hr)) return hr;
+    D3D11_TEXTURE2D_DESC t = {};
+    t.Width = S.display.w; t.Height = S.display.h;
+    t.MipLevels = t.ArraySize = t.SampleDesc.Count = 1;
+    t.Format = S.format;
+    t.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    t.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+    D3D12_CPU_DESCRIPTOR_HANDLE h = S.rtvs->GetCPUDescriptorHandleForHeapStart();
+    for (auto &b : S.buf) {
+        ID3D11Texture2D *tex = nullptr;
+        IDXGIResource1 *r = nullptr;
+        HANDLE shared = nullptr;
+        hr = S.d11->CreateTexture2D(&t, nullptr, &tex);
+        if (SUCCEEDED(hr)) hr = S.manager->AddBufferFromResource(tex, &b.p);
+        if (SUCCEEDED(hr)) hr = tex->QueryInterface(IID_PPV_ARGS(&r));
+        if (SUCCEEDED(hr)) hr = r->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &shared);
+        if (SUCCEEDED(hr)) hr = S.dev->OpenSharedHandle(shared, IID_PPV_ARGS(&b.tex));
+        if (shared) CloseHandle(shared);
+        drop(r); drop(tex);
+        if (FAILED(hr)) return hr;
+        S.dev->CreateRenderTargetView(b.tex, nullptr, h);
+        h.ptr += S.dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    }
+    return hr;
+}
+
 #define TRY(e) do { if (FAILED(hr = (e))) { bridge_log("FG setup: %s -> 0x%lx\n", #e, (unsigned long)hr); return false; } } while (0)
-static bool build(IDXGISwapChain *game, const DXGI_SWAP_CHAIN_DESC &d) {
+static bool build(const DXGI_SWAP_CHAIN_DESC &d) {
     HRESULT hr;
     S.format = d.BufferDesc.Format;
     S.hwnd = d.OutputWindow;
@@ -487,34 +637,6 @@ static bool build(IDXGISwapChain *game, const DXGI_SWAP_CHAIN_DESC &d) {
     D3D12_COMMAND_QUEUE_DESC qd = {};
     TRY(S.dev->CreateCommandQueue(&qd, IID_PPV_ARGS(&S.showQueue)));
 
-    IDXGIFactory2 *f = nullptr;
-    TRY(game->GetParent(IID_PPV_ARGS(&f)));
-    DXGI_SWAP_CHAIN_DESC1 sd = {};
-    sd.Width = S.display.w; sd.Height = S.display.h;
-    sd.Format = S.format;
-    sd.SampleDesc.Count = 1;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.BufferCount = 3;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-    sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-    sd.Flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
-    IDXGISwapChain1 *s1 = nullptr;
-    hr = f->CreateSwapChainForComposition(S.showQueue, &sd, nullptr, &s1);
-    f->Release();
-    TRY(hr);
-    hr = s1->QueryInterface(IID_PPV_ARGS(&S.chain));
-    s1->Release();
-    TRY(hr);
-    TRY(S.chain->SetMaximumFrameLatency(2));
-    if (!(S.room = S.chain->GetFrameLatencyWaitableObject())) return false;
-    D3D12_DESCRIPTOR_HEAP_DESC rd = {D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 3, D3D12_DESCRIPTOR_HEAP_FLAG_NONE, 0};
-    TRY(S.dev->CreateDescriptorHeap(&rd, IID_PPV_ARGS(&S.rtvs)));
-    D3D12_CPU_DESCRIPTOR_HANDLE h = S.rtvs->GetCPUDescriptorHandleForHeapStart();
-    for (UINT i = 0; i < 3; i++) {
-        TRY(S.chain->GetBuffer(i, IID_PPV_ARGS(&S.back[i])));
-        S.dev->CreateRenderTargetView(S.back[i], nullptr, h);
-        h.ptr += S.dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-    }
     HMODULE dc = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     auto mk = dc ? (HRESULT(WINAPI *)(IDXGIDevice *, REFIID, void **))GetProcAddress(dc, "DCompositionCreateDevice") : nullptr;
     TRY(mk ? mk(nullptr, IID_PPV_ARGS(&S.dcomp)) : E_NOINTERFACE);
@@ -523,6 +645,11 @@ static bool build(IDXGISwapChain *game, const DXGI_SWAP_CHAIN_DESC &d) {
     TRY(S.target->SetRoot(S.visual));
     TRY(S.dcomp->Commit());
 
+    TRY(build_layer(dc));
+
+    S.gone = CreateEventW(nullptr, FALSE, FALSE, nullptr); // a removed device completes every fence value
+    if (S.gone && SUCCEEDED(S.gameFence->SetEventOnCompletion(UINT64_MAX, S.gone)))
+        RegisterWaitForSingleObject(&S.watch, S.gone, on_removed, nullptr, INFINITE, WT_EXECUTEONLYONCE);
     S.sem = CreateSemaphoreW(nullptr, 0, 64, nullptr);
     S.evt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     S.showEvt = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -534,7 +661,7 @@ static bool build(IDXGISwapChain *game, const DXGI_SWAP_CHAIN_DESC &d) {
 
 // ---------------------------------------------------------------- calls from the bridge and the hooks
 
-extern "C" bool fg_load(const wchar_t *dir, FgExecute execute, FgPresent present) {
+extern "C" bool fg_load(const wchar_t *dir, FgExecute execute) {
     wchar_t p[MAX_PATH];
     if (wcslen(dir) + 60 > MAX_PATH) return false;
     wcscpy(p, dir);
@@ -546,7 +673,16 @@ extern "C" bool fg_load(const wchar_t *dir, FgExecute execute, FgPresent present
     configure_ = (PfnFfxConfigure)GetProcAddress(m, "ffxConfigure");
     dispatch_ = (PfnFfxDispatch)GetProcAddress(m, "ffxDispatch");
     execute_ = execute;
-    present_ = present;
+    wcscpy(p, dir);
+    wcscat(p, L"fsr4_bridge\\frame_gen.ini");
+    wchar_t k[16];
+    GetPrivateProfileStringW(L"frame_gen", L"tasto", L"F10", k, 16, p);
+    int f = (k[0] == 'F' || k[0] == 'f') ? _wtoi(k + 1) : 0;
+    if (f >= 1 && f <= 24) keyCode = VK_F1 + f - 1;
+    else bridge_log("frame_gen.ini: key \"%ls\" not valid, using F10\n", k);
+    counter = GetPrivateProfileIntW(L"frame_gen", L"contatore", 1, p) != 0;
+    debugKey = GetPrivateProfileIntW(L"frame_gen", L"prova_hud", 0, p) != 0;
+    bridge_log("frame_gen.ini: key F%d, counter %d\n", keyCode - VK_F1 + 1, counter);
     return loaded = create_ && destroy_ && configure_ && dispatch_;
 }
 
@@ -721,26 +857,23 @@ extern "C" void fg_present(IDXGISwapChain *sc, ID3D12CommandQueue *q, int upscal
                     (d.BufferDesc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || d.BufferDesc.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
         if (S.ready && (!fits || d.OutputWindow != S.hwnd || d.BufferDesc.Format != S.format)) teardown();
         if (!S.ready && fits) {
-            S.ready = build(sc, d);
+            S.ready = build(d);
             if (!S.ready) { S.broken = true; teardown(); bridge_log("FG turned off\n"); }
         }
         if (S.failed && S.ready) { S.broken = true; bridge_log("FG show thread failed, turned off\n"); teardown(); }
     }
     if (S.ready) {
-        bool key = (GetAsyncKeyState(VK_F10) & 0x8000) && GetForegroundWindow() == S.hwnd;
+        bool key = (GetAsyncKeyState(keyCode) & 0x8000) && GetForegroundWindow() == S.hwnd;
         bool pressed = key && !keyWas;
         if (pressed) { on = !on; bridge_log("FG key: %s\n", on ? "on" : "off"); }
         keyWas = key;
-        bool look = (GetAsyncKeyState(VK_F11) & 0x8000) && GetForegroundWindow() == S.hwnd; // paints what is taken for interface
+        bool look = debugKey && (GetAsyncKeyState(VK_F11) & 0x8000) && GetForegroundWindow() == S.hwnd; // paints what is taken for interface
         if (look && !tintWas) tint = !tint;
         tintWas = look;
-        // RivaTuner draws into our layer from the wrong queue, which makes Windows remove the GPU device.
-        static bool riva;
-        if (on && !riva && GetModuleHandleW(L"RTSSHooks64.dll")) { riva = true; bridge_log("FG off: RivaTuner (RTSS) is hooked into the game, close it and restart\n"); }
-        bool should = on && !riva && upscaled == 1 && q;
+        bool should = on && upscaled == 1 && q;
         streak = should == active ? 0 : streak + 1;
         bool was = active;
-        if (streak >= HOLD || (pressed && should) || (active && (!on || !q || riva))) { active = should; streak = 0; }
+        if (streak >= HOLD || (pressed && should) || (active && (!on || !q))) { active = should; streak = 0; }
         if (was != active) {
             bridge_log("FG %s at %.1f ms\n", active ? "start" : "stop", ema);
             if (!active) post(-1);

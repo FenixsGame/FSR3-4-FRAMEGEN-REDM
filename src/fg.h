@@ -4,9 +4,8 @@
 struct Fsr2CreateDesc;
 struct Fsr2DispatchDesc;
 typedef void(STDMETHODCALLTYPE *FgExecute)(ID3D12CommandQueue *, UINT, ID3D12CommandList *const *);
-typedef HRESULT(STDMETHODCALLTYPE *FgPresent)(IDXGISwapChain *, UINT, UINT);
 extern "C" {
-bool fg_load(const wchar_t *dir, FgExecute execute, FgPresent present); // unhooked functions
+bool fg_load(const wchar_t *dir, FgExecute execute); // unhooked functions
 void fg_context(const Fsr2CreateDesc *d);
 void fg_prepare(const Fsr2DispatchDesc *d);
 void fg_executed(void);
