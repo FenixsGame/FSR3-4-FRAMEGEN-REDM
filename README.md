@@ -98,7 +98,7 @@ Con la frame generation trovi anche `FG ready` e `FG start`.
 - **Crash con riavvio del driver** (errore `ERR_GFX_STATE`), vedi l'avviso in alto.
 - **RivaTuner / RTSS non è compatibile** con la frame generation. Se è aperto all'avvio, la frame generation resta spenta. Non aprirlo a gioco avviato.
 - **Aloni o piccoli flicker** attorno al personaggio, al mirino e all'HUD, soprattutto muovendo in fretta la visuale.
-- La frame generation costa circa 2 ms di GPU per fotogramma sulla RX 7800 XT e, come tutte, aggiunge un po' di ritardo ai comandi.
+- La frame generation costa circa 2 ms di GPU per fotogramma sulla RX 7800 XT.
 
 | Problema | Cosa fare |
 |---|---|
