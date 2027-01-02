@@ -4,6 +4,10 @@
 
 Porta **AMD FSR 4.1.2** in RedM al posto dell'FSR 2 del gioco e aggiunge una **frame generation** (AMD FSR 3.1.6) che funziona in finestra senza bordi.
 
+[![Video: FSR 2 e FSR 4 a confronto in RedM](https://img.youtube.com/vi/2LnoHz0ChbM/maxresdefault.jpg)](https://www.youtube.com/watch?v=2LnoHz0ChbM)
+
+▶️ **[Guarda il video](https://www.youtube.com/watch?v=2LnoHz0ChbM)**: FSR 2 e FSR 4 a confronto, menu e frame generation.
+
 > ## ⚠️ Leggi prima di installare
 >
 > - **È un progetto sperimentale.** Lo usi a tuo rischio, senza alcuna garanzia.

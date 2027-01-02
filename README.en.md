@@ -4,6 +4,10 @@
 
 Brings **AMD FSR 4.1.2** to RedM in place of the game's FSR 2, and adds **frame generation** (AMD FSR 3.1.6) that works in borderless windowed mode.
 
+[![Video: FSR 2 vs FSR 4 in RedM](https://img.youtube.com/vi/2LnoHz0ChbM/maxresdefault.jpg)](https://www.youtube.com/watch?v=2LnoHz0ChbM)
+
+▶️ **[Watch the video](https://www.youtube.com/watch?v=2LnoHz0ChbM)**: FSR 2 vs FSR 4, the menu and frame generation.
+
 > ## ⚠️ Read before installing
 >
 > - **This is an experimental project.** Use it at your own risk, with no warranty of any kind.
